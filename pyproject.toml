@@ -1,0 +1,27 @@
+[project]
+name = "qweiry"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Hani Samamah", email = "haniqa12345@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "polars>=1.44.2",
+    "python-dotenv>=1.2.3",
+]
+
+[project.scripts]
+qweiry = "qweiry:main"
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "jupyter>=1.1.1",
+    "pytest>=9.1.1",
+    "ruff>=0.16.9",
+]
