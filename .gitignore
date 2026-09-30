@@ -220,9 +220,13 @@ __marimo__/
 # Qweiry
 data/
 logs/
+results/
 outputs/
 anaconda_projects/
 *.csv
+
+# Reference papers — fetch from arXiv, see docs/README.md
+docs/*.pdf
 
 # OS files
 .DS_Store
