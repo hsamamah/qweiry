@@ -1,7 +1,7 @@
 # docs
 
-Reference material for the project. Nothing here is original work except the
-meeting agenda.
+Reference material for the project, plus our own planning documents (see
+[Own documents](#own-documents)).
 
 ## Reading (not committed)
 
@@ -47,5 +47,32 @@ on BIRD.
 
 ## Own documents
 
+### Living documents — edited in place
+
+These hold the project's current state. Change a row only after a meeting
+agrees it; git history keeps what it said before.
+
+- [`decisions.md`](decisions.md) — every open and settled decision (D1, D2, ...).
+- [`tasks.md`](tasks.md) — the task list with owners and status (T1, T2, ...).
+- [`schedule.md`](schedule.md) — weeks and deadlines.
+- [`glossary.md`](glossary.md) — what each piece is for.
+
+### Meetings — one file per meeting
+
+- [`meetings/`](meetings/) — `YYYY-MM-DD.md` each, agenda before and outcomes
+  after. Start from [`meetings/_template.md`](meetings/_template.md).
+
+**Routine:**
+
+1. Before a meeting, copy the template to `meetings/YYYY-MM-DD.md`, carry over
+   open action items from the previous meeting, and fill in the agenda.
+2. After it, fill in the Outcomes section and apply it to `decisions.md` and
+   `tasks.md`. Commit the meeting file and those edits together.
+3. Need a Word copy? `pandoc docs/meetings/YYYY-MM-DD.md -o agenda.docx`.
+
+### Frozen
+
 - `qweiry-setup-meeting-agenda.docx` — the Sep 26 2026 setup meeting: schedule,
-  open decisions, draft task list, glossary. Committed as the t=0 record.
+  open decisions, draft task list, glossary. Committed as the t=0 record and
+  no longer edited; its content was transcribed into
+  [`meetings/2026-09-26.md`](meetings/2026-09-26.md) and the living documents.

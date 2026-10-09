@@ -1,0 +1,39 @@
+# Tasks
+
+The project task list, one row per task. This file is the current state: edit a row in place when a meeting changes
+it (adds, drops or reassigns a task, or records progress), and git history keeps what it said before.
+
+**Rule:** rows change after a meeting agrees the change; the meeting file records why. "Needs" names the
+[decisions](decisions.md) a task waits on.
+
+Status is `not started`, `in progress`, `done` or `dropped`. As of 2026-10-09 none of these is built: `src/qweiry/`
+holds only `__init__.py`. Notebook 01 (on branch `notebooks/bird-data-profile`) profiled the data these tasks will
+handle, but is exploratory, not an implementation of any of them.
+
+The list was drafted before the 09/26 decisions and has not yet been revised; owners were not assigned on 09/26
+("not needed as of today").
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
+| T1 | 1 | Data | `download.py` — standard way to download the dataset, fetch archive into `data/`, verify checksum, skip if present | D2 Benchmark | | not started |
+| T2 | 1 | Data | Loader interface — `load(benchmark, split)` returns `qid`, `question`, `gold_sql`, `db_id` | D2 Benchmark | | not started |
+| T3 | 1 | Data | `get_schema(db_id)` — tables, columns, types, declared PK/FK | D2 Benchmark | | not started |
+| T4 | 2 | Data | `run_sql(db_id, sql, timeout)` — read-only, returns rows or error | D2 Benchmark | | not started |
+| T5 | 2 | Data | Gold cache — execute every `gold_sql` once, store rows under `data/gold/` | D2 Benchmark | | not started |
+| T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | not started |
+| T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | not started |
+| T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_qid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
+| T9 | 4 | Data | Fixed op vocabulary — `drop_table`, `drop_column`, `drop_fk`, `redact_evidence`, `none`. Nothing outside this list | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
+| T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | not started |
+| T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | not started |
+| T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | not started |
+| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | not started |
+| T14 | 5 | Harness | Resume — skip any `qid` already present in the jsonl | D7 Logging | | not started |
+| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
+| T16 | 5 | Harness | Logging — standard logging to `logs/run-<id>.log`, INFO per item, ERROR on failure | D7 Logging | | not started |
+| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |
+| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | not started |
+| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | not started |
+| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | not started |
+| T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | not started |
+| T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | not started |
