@@ -30,9 +30,9 @@ The list was drafted before the 09/26 decisions and has not yet been revised; ow
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | not started |
 | T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | not started |
 | T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | not started |
-| T14 | 5 | Harness | Resume — skip any `qid` already present in the jsonl | D7 Logging | | not started |
+| T14 | 5 | Harness | Resume — skip any `qid` already present in the jsonl | D7 Logging | | done |
 | T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
-| T16 | 5 | Harness | Logging — standard logging to `logs/run-<id>.log`, INFO per item, ERROR on failure | D7 Logging | | not started |
+| T16 | 5 | Harness | Logging — standard logging to `logs/run-<id>.log`, INFO per item, ERROR on failure | D7 Logging | | done |
 | T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |
 | T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | not started |
 | T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | not started |
