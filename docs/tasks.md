@@ -1,14 +1,16 @@
 # Tasks
 
-The project task list, one row per task. This file is the current state: edit a row in place when a meeting changes
-it (adds, drops or reassigns a task, or records progress), and git history keeps what it said before.
+The project task list, one row per task. This file is the current state: edit a row in place, and git history keeps
+what it said before. The rules below say when each kind of edit is allowed.
 
-**Rule:** rows change after a meeting agrees the change; the meeting file records why. "Needs" names the
-[decisions](decisions.md) a task waits on.
+**Rules:**
+- **Progress** (`not started` to `in progress` or `done`) is edited in the same commit as the code and tests that earn
+  it, so a row never disagrees with `src/`. Mark `done` only when the code and its tests are in that commit.
+- **Scope** (adding, dropping, reassigning or rewording a task) changes after a meeting agrees it; the meeting file
+  records why. "Needs" names the [decisions](decisions.md) a task waits on.
 
-Status is `not started`, `in progress`, `done` or `dropped`. As of 2026-10-09 none of these is built: `src/qweiry/`
-holds only `__init__.py`. Notebook 01 (on branch `notebooks/bird-data-profile`) profiled the data these tasks will
-handle, but is exploratory, not an implementation of any of them.
+Status is `not started`, `in progress`, `done` or `dropped`. Exploratory prototypes (notebooks, scratch scripts) do not
+count as progress; a task is `in progress` or `done` only when its code is in `src/qweiry/`.
 
 The list was drafted before the 09/26 decisions and has not yet been revised; owners were not assigned on 09/26
 ("not needed as of today").
