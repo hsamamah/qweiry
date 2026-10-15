@@ -98,7 +98,9 @@ ipython_config.py
 #   Similar to Pipfile.lock, it is generally recommended to include uv.lock in version control.
 #   This is especially recommended for binary packages to ensure reproducibility, and is more
 #   commonly ignored for libraries.
-uv.lock
+#   Tracked in this project: the setup agenda requires both machines to install
+#   identical versions, which is what the lockfile pins.
+# uv.lock
 
 # poetry
 #   Similar to Pipfile.lock, it is generally recommended to include poetry.lock in version control.
@@ -217,13 +219,14 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Qweiry
-data/
-logs/
-results/
-outputs/
+# Qweiry (anchored to the repo root, so tests/data/ and similar are not swallowed)
+/data/
+/logs/
+/results/
+/outputs/
 anaconda_projects/
 *.csv
+!tests/**/*.csv
 
 # Reference papers — fetch from arXiv, see docs/README.md
 docs/*.pdf

@@ -1,19 +1,13 @@
 [project]
 name = "qweiry"
 version = "0.1.0"
-description = "Add your description here"
+description = "Does a text-to-SQL agent answer, refuse or ask when the schema is degraded? Benchmark loaders and the results log."
 readme = "README.md"
 authors = [
     { name = "Hani Samamah", email = "haniqa12345@gmail.com" }
 ]
 requires-python = ">=3.14"
-dependencies = [
-    "polars>=1.44.2",
-    "python-dotenv>=1.2.3",
-]
-
-[project.scripts]
-qweiry = "qweiry:main"
+dependencies = []
 
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]
@@ -25,3 +19,22 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.9",
 ]
+# Used only by exploratory notebooks; the package itself is standard library only.
+notebooks = [
+    "duckdb>=1.5.6",
+    "polars>=1.44.2",
+    "python-dotenv>=1.2.3",
+    "pyyaml>=6.0.3",
+]
+
+[tool.uv]
+default-groups = ["dev", "notebooks"]
+
+[tool.ruff]
+# Notebooks are exploratory and carry their own check() assertions; lint the package and tests.
+extend-exclude = ["notebooks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-m", "not slow"]
+markers = ["slow: needs the real benchmark data (run with: pytest -m slow)"]
