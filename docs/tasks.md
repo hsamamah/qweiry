@@ -17,7 +17,7 @@ The list was drafted before the 09/26 decisions and has not yet been revised; ow
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T1 | 1 | Data | `download.py` — standard way to download the dataset, fetch archive into `data/`, verify checksum, skip if present | D2 Benchmark | | not started |
+| T1 | 1 | Data | `download.py` — standard way to download the dataset, fetch archive into `data/`, verify checksum, skip if present | D2 Benchmark | | done |
 | T2 | 1 | Data | Loader interface — `load(benchmark, split)` returns `qid`, `question`, `gold_sql`, `db_id` | D2 Benchmark | | not started |
 | T3 | 1 | Data | `get_schema(db_id)` — tables, columns, types, declared PK/FK | D2 Benchmark | | not started |
 | T4 | 2 | Data | `run_sql(db_id, sql, timeout)` — read-only, returns rows or error | D2 Benchmark | | not started |
