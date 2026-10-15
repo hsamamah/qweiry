@@ -10,7 +10,8 @@ what it said before. The rules below say when each kind of edit is allowed.
   records why. "Needs" names the [decisions](decisions.md) a task waits on.
 
 Status is `not started`, `in progress`, `done` or `dropped`. Exploratory prototypes (notebooks, scratch scripts) do not
-count as progress; a task is `in progress` or `done` only when its code is in `src/qweiry/`.
+count as progress; a task is `in progress` or `done` only when its code is in `src/qweiry/`. Notes on each non-obvious
+status are under the table.
 
 The list was drafted before the 09/26 decisions and has not yet been revised; owners were not assigned on 09/26
 ("not needed as of today").
@@ -39,3 +40,18 @@ The list was drafted before the 09/26 decisions and has not yet been revised; ow
 | T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | not started |
 | T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | not started |
 | T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | not started |
+
+## Notes on status
+
+- **T1** covers BIRD dev, Spider 1 dev and Spider 2.0-lite (local SQLite): `src/qweiry/download.py` (shared helpers) and
+  one `download()` per benchmark module. The checksum is verified before extraction, and a mismatch raises.
+- **T2** is `in progress`: `qweiry.load(benchmark)` works for all three benchmarks, but it loads the dev split only (no
+  `split` argument) and keys questions on `uid` (`<benchmark>:<native_id>`) beside the benchmark's own `native_id`, not
+  on `qid`.
+- **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
+  already written. Nothing calls them from a runner until T13 exists.
+- **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
+  `open`, so the record shape may change.
+- **Prototyped outside `src/`** (so still `not started`): T4 (`run_sql`), T5 (gold execution, no cache stored), T6 (a
+  local model call), T7 (one prompt string), T8 to T13 (variants and a runner loop) and T20 (a provisional `score()`)
+  exist only as exploratory notebook code.
