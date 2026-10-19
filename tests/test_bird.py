@@ -67,7 +67,7 @@ def fixture_zip(tmp_path, monkeypatch):
     def no_network(*a, **k):
         raise AssertionError("network used")
 
-    monkeypatch.setattr(dl, "download", no_network)
+    monkeypatch.setattr(dl, "fetch", no_network)
     return archives
 
 

@@ -1,11 +1,12 @@
+"""BIRD dev: download and load. See docs/loaders.md for how it fits the `Benchmark` contract."""
+
 import json
 import shutil
 import zipfile
 from pathlib import Path
 
 from qweiry import download as dl
-from qweiry.models import Dataset, Question
-from qweiry.paths import data_dir
+from qweiry.benchmark import Benchmark
 
 BENCHMARK = "bird"
 DEV_ZIP_URL = "https://bird-bench.oss-cn-beijing.aliyuncs.com/dev.zip"
@@ -38,89 +39,79 @@ def _is_extracted(root: Path) -> bool:
     return all((root / DATABASES_REL / d / f"{d}.sqlite").is_file() for d in db_ids)
 
 
-def download(dest: Path | None = None) -> Path:
-    """Fetch, verify and extract BIRD dev. Idempotent; returns the benchmark root.
+class Bird(Benchmark):
+    name = BENCHMARK
 
-    The root is `dest` (default `<data_dir>/bird`). The archives are kept beside
-    it, in the root's parent, as dev.zip and dev_databases.zip. The sha256 is
-    checked before anything is extracted, and a mismatch raises. An existing
-    extracted tree is reused as is and never deleted: a database file in it may
-    be open elsewhere.
-    """
-    root = dest if dest is not None else data_dir() / BENCHMARK
-    if _is_extracted(root):
+    def download(self, dest: Path | None = None) -> Path:
+        """Fetch, verify and extract BIRD dev. Idempotent; returns the benchmark root.
+
+        The root is `dest` (default `<data_dir>/bird`). The archives are kept beside
+        it, in the root's parent, as dev.zip and dev_databases.zip. The sha256 is
+        checked before anything is extracted, and a mismatch raises. An existing
+        extracted tree is reused as is and never deleted: a database file in it may
+        be open elsewhere.
+        """
+        root = self.root(dest)
+        if _is_extracted(root):
+            return root
+
+        archives = root.parent
+        archives.mkdir(parents=True, exist_ok=True)
+        zip_path = archives / "dev.zip"
+        if not zip_path.exists():
+            dl.fetch(DEV_ZIP_URL, zip_path)
+        dl.verify_sha256(zip_path, DEV_ZIP_SHA256)
+
+        with zipfile.ZipFile(zip_path) as zf:
+            names = zf.namelist()
+            nested = sorted(n for n in names if n.lower().endswith(".zip"))
+            # The plain members sit beside the nested archive, so both are extracted.
+            plain = [n for n in names if n not in nested and not dl.is_macos_cruft(n)]
+            root.mkdir(parents=True, exist_ok=True)
+            zf.extractall(root, members=plain)
+            for name in nested:
+                nested_path = archives / Path(name).name
+                with zf.open(name) as src, nested_path.open("wb") as out:
+                    shutil.copyfileobj(src, out, length=1 << 20)
+                # Extract beside the target and rename, so a killed run never leaves a
+                # half-written dev_databases/ that looks like a finished one.
+                partial = root / ".dev_databases.partial"
+                shutil.rmtree(partial, ignore_errors=True)
+                dl.extract_all(nested_path, partial)
+                dl.swap_in(partial / DATABASES_REL, root / DATABASES_REL)
+                shutil.rmtree(partial, ignore_errors=True)
         return root
 
-    archives = root.parent
-    archives.mkdir(parents=True, exist_ok=True)
-    zip_path = archives / "dev.zip"
-    if not zip_path.exists():
-        dl.download(DEV_ZIP_URL, zip_path)
-    dl.verify_sha256(zip_path, DEV_ZIP_SHA256)
+    def _records(self, root: Path):
+        """BIRD's integer `question_id`; 0 is valid, so test it with `is None`.
 
-    with zipfile.ZipFile(zip_path) as zf:
-        names = zf.namelist()
-        nested = sorted(n for n in names if n.lower().endswith(".zip"))
-        # The plain members sit beside the nested archive, so both are extracted.
-        plain = [n for n in names if n not in nested and not dl.is_macos_cruft(n)]
-        root.mkdir(parents=True, exist_ok=True)
-        zf.extractall(root, members=plain)
-        for name in nested:
-            nested_path = archives / Path(name).name
-            with zf.open(name) as src, nested_path.open("wb") as out:
-                shutil.copyfileobj(src, out, length=1 << 20)
-            # Extract beside the target and rename, so a killed run never leaves a
-            # half-written dev_databases/ that looks like a finished one.
-            partial = root / ".dev_databases.partial"
-            shutil.rmtree(partial, ignore_errors=True)
-            dl.extract_all(nested_path, partial)
-            shutil.rmtree(root / DATABASES_REL, ignore_errors=True)
-            (partial / DATABASES_REL).replace(root / DATABASES_REL)
-            shutil.rmtree(partial, ignore_errors=True)
-    return root
+        The ids equal the row index of dev.json, so they cannot detect a reordered file.
+        """
+        for record in json.loads((root / QUESTIONS_REL).read_text(encoding="utf-8")):
+            native_id = record.get("question_id")
+            if native_id is None:
+                raise ValueError(f"BIRD record without question_id: {record!r}")
+            yield native_id, record
+
+    def _fields(self, native_id, raw, root):
+        """The key `SQL` becomes `gold_sql` and is never modified. `evidence` is kept as
+        shipped, so an empty string stays an empty string."""
+        return {
+            "db_id": raw["db_id"],
+            "question": raw["question"],
+            "gold_sql": raw.get("SQL"),
+            "evidence": raw.get("evidence"),
+            "difficulty": raw.get("difficulty"),
+        }
+
+    def _databases(self, root, questions):
+        return {
+            p.stem: p
+            for p in sorted((root / DATABASES_REL).glob("*/*.sqlite"))
+            if not dl.is_macos_cruft(str(p.relative_to(root)))
+        }
 
 
-def load(root: Path | None = None) -> Dataset:
-    """Read the extracted BIRD dev set. No network.
-
-    `native_id` is BIRD's integer `question_id`, and `uid` is `bird:<question_id>`.
-    0 is a valid id, so test it with `is None`. BIRD's ids equal the row index of
-    dev.json, so they cannot detect a reordered file. The key `SQL` becomes
-    `gold_sql` and is never modified. `evidence` is kept as shipped, so an empty
-    string stays an empty string.
-    """
-    root = root if root is not None else data_dir() / BENCHMARK
-    records = json.loads((root / QUESTIONS_REL).read_text(encoding="utf-8"))
-
-    questions: list[Question] = []
-    seen: set[str] = set()
-    for record in records:
-        native_id = record.get("question_id")
-        if native_id is None:
-            raise ValueError(f"BIRD record without question_id: {record!r}")
-        uid = f"{BENCHMARK}:{native_id}"
-        if uid in seen:
-            raise ValueError(f"duplicate uid {uid}")
-        seen.add(uid)
-        questions.append(
-            Question(
-                benchmark=BENCHMARK,
-                uid=uid,
-                native_id=native_id,
-                db_id=record["db_id"],
-                question=record["question"],
-                gold_sql=record.get("SQL"),
-                evidence=record.get("evidence"),
-                difficulty=record.get("difficulty"),
-            )
-        )
-
-    databases = {
-        p.stem: p
-        for p in sorted((root / DATABASES_REL).glob("*/*.sqlite"))
-        if not dl.is_macos_cruft(str(p.relative_to(root)))
-    }
-    missing = sorted({q.db_id for q in questions} - databases.keys())
-    if missing:
-        raise dl.MissingDatabase(f"db_id without a .sqlite file: {missing}")
-    return Dataset(benchmark=BENCHMARK, questions=questions, databases=databases)
+_bird = Bird()
+download = _bird.download
+load = _bird.load

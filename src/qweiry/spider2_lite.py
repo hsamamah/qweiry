@@ -24,19 +24,17 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import tarfile
-import urllib.request
-import zipfile
 from pathlib import Path
 
+from qweiry.benchmark import Benchmark
 from qweiry.download import (
     ChecksumMismatch,
-    MissingDatabase,
-    is_macos_cruft,
+    drive_url,
+    extract_all,
     sha256_of,
+    stream,
+    swap_in,
 )
-from qweiry.models import Dataset, Question
-from qweiry.paths import data_dir
 
 BENCHMARK = "spider2_lite"
 
@@ -58,13 +56,8 @@ EXPECTED_LOCAL_SQLITE_SHA256 = (
 _LOCAL_ID = re.compile(r"local\d+")
 
 
-def _fetch(url: str, dest: Path) -> None:
-    with urllib.request.urlopen(url) as resp, dest.open("wb") as out:
-        shutil.copyfileobj(resp, out, length=1 << 20)
-
-
 def _fetch_snapshot(dest: Path) -> None:
-    _fetch(SNAPSHOT_URL, dest)
+    stream(SNAPSHOT_URL, dest)
 
 
 def _fetch_local_sqlite(dest: Path) -> None:
@@ -74,11 +67,7 @@ def _fetch_local_sqlite(dest: Path) -> None:
     leaving an HTML file named .zip. Fallback: download by hand into the benchmark root under
     the same name; the pinned sha256 still applies.
     """
-    url = (
-        f"https://drive.usercontent.google.com/download?id={LOCAL_SQLITE_DRIVE_ID}"
-        "&export=download&confirm=t"
-    )
-    _fetch(url, dest)
+    stream(drive_url(LOCAL_SQLITE_DRIVE_ID), dest)
     with dest.open("rb") as fh:
         magic = fh.read(4)
     if magic != b"PK\x03\x04":
@@ -121,50 +110,14 @@ def _extract_once(archive: Path, dest: Path, digest: str, fetch_if_missing) -> N
     if marker.exists():
         return
     _ensure_verified(archive, digest, fetch_if_missing)
-    # Extract beside `dest` and rename, so a killed run never leaves a half-written tree
+    # Extract beside `dest` and swap in, so a killed run never leaves a half-written tree
     # and an existing tree is replaced only once its successor is complete.
     partial = dest.with_name(dest.name + ".partial")
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir(parents=True)
-    if archive.name.endswith(".tar.gz"):
-        with tarfile.open(archive) as tf:
-            members = [m for m in tf.getmembers() if not is_macos_cruft(m.name)]
-            tf.extractall(partial, members=members, filter="data")
-    else:
-        with zipfile.ZipFile(archive) as zf:
-            keep = [n for n in zf.namelist() if not is_macos_cruft(n)]
-            zf.extractall(partial, members=keep)
+    extract_all(archive, partial)
     (partial / marker.name).write_text(f"{archive.name} {digest}\n")
-    shutil.rmtree(dest, ignore_errors=True)
-    partial.replace(dest)
-
-
-# --- public interface -------------------------------------------------------------------------
-def _default_root() -> Path:
-    return data_dir() / "spider2"
-
-
-def download(dest: Path | None = None) -> Path:
-    """Fetch, verify and extract the Spider2 snapshot and local_sqlite.zip. Returns the root.
-
-    `dest` is the benchmark root (default `<data_dir>/spider2`). Idempotent. Checksums are
-    verified before extraction; a mismatch raises and nothing is extracted from that file.
-    """
-    root = dest if dest is not None else _default_root()
-    root.mkdir(parents=True, exist_ok=True)
-    _extract_once(
-        root / f"spider2-{SPIDER2_SHA[:7]}.tar.gz",
-        root / "snapshot",
-        EXPECTED_SNAPSHOT_SHA256,
-        _fetch_snapshot,
-    )
-    _extract_once(
-        root / "local_sqlite.zip",
-        root / "spider2-localdb",
-        EXPECTED_LOCAL_SQLITE_SHA256,
-        _fetch_local_sqlite,
-    )
-    return root
+    swap_in(partial, dest)
 
 
 def _db_key(name: str) -> str:
@@ -172,73 +125,85 @@ def _db_key(name: str) -> str:
     return re.sub(r"[-_]", "", name.lower())
 
 
-def load(root: Path | None = None) -> Dataset:
-    """Load the 135 local Spider 2.0-lite tasks. No network; reads what download() left.
+def _lite(root: Path) -> Path:
+    return root / "snapshot" / f"Spider2-{SPIDER2_SHA}" / "spider2-lite"
 
-    Raises if two tasks share an instance_id, if a task's database has no .sqlite file, or if a
-    referenced external-knowledge document is missing from the snapshot.
-    """
-    root = root if root is not None else _default_root()
-    lite = root / "snapshot" / f"Spider2-{SPIDER2_SHA}" / "spider2-lite"
-    dbdir = root / "spider2-localdb"
-    gold_dir = lite / "evaluation_suite" / "gold" / "sql"
-    doc_dir = lite / "resource" / "documents"
 
-    files = {p.stem: p for p in sorted(dbdir.glob("*.sqlite"))}
-    folded = {_db_key(k): v for k, v in files.items()}
+class Spider2Lite(Benchmark):
+    name = BENCHMARK
+    # One directory for the whole Spider 2 family: the DBT variant's data sits beside the lite
+    # databases, so the root is `spider2`, not `spider2_lite`.
+    dirname = "spider2"
 
-    questions: list[Question] = []
-    databases: dict[str, Path] = {}
-    missing_db: dict[str, list[str]] = {}
-    seen: set[str] = set()
-    with (lite / "spider2-lite.jsonl").open(encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            rec = json.loads(line)
-            iid = str(rec["instance_id"])
-            if not _LOCAL_ID.fullmatch(iid):
-                continue
-            uid = f"{BENCHMARK}:{iid}"
-            if uid in seen:
-                raise ValueError(f"duplicate uid {uid}")
-            seen.add(uid)
+    def download(self, dest: Path | None = None) -> Path:
+        """Fetch, verify and extract the Spider2 snapshot and local_sqlite.zip. Returns the root.
 
-            db = rec["db"]
-            path = files.get(db) or folded.get(_db_key(db))
-            if path is None:
-                missing_db.setdefault(db, []).append(iid)
-            else:
-                databases[db] = path
+        `dest` is the benchmark root (default `<data_dir>/spider2`). Idempotent. Checksums are
+        verified before extraction; a mismatch raises and nothing is extracted from that file.
+        """
+        root = self.root(dest)
+        root.mkdir(parents=True, exist_ok=True)
+        _extract_once(
+            root / f"spider2-{SPIDER2_SHA[:7]}.tar.gz",
+            root / "snapshot",
+            EXPECTED_SNAPSHOT_SHA256,
+            _fetch_snapshot,
+        )
+        _extract_once(
+            root / "local_sqlite.zip",
+            root / "spider2-localdb",
+            EXPECTED_LOCAL_SQLITE_SHA256,
+            _fetch_local_sqlite,
+        )
+        return root
 
-            gold_path = gold_dir / f"{iid}.sql"
-            # Bytes, not read_text: text mode turns CRLF into LF and gold SQL is never edited.
-            gold = (
-                gold_path.read_bytes().decode("utf-8") if gold_path.is_file() else None
-            )
+    def _records(self, root: Path):
+        """The 135 local tasks, keyed by `instance_id`; BigQuery and Snowflake rows are skipped."""
+        with (_lite(root) / "spider2-lite.jsonl").open(encoding="utf-8") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                iid = str(rec["instance_id"])
+                if _LOCAL_ID.fullmatch(iid):
+                    yield iid, rec
 
-            ek = rec.get("external_knowledge")
-            evidence = None
-            if ek:
-                doc = doc_dir / ek
-                if not doc.is_file():
-                    raise FileNotFoundError(
-                        f"{iid}: external knowledge {ek} not in {doc_dir}"
-                    )
-                evidence = doc.read_bytes().decode("utf-8")
+    def _fields(self, native_id, raw, root):
+        """Gold SQL and evidence come from files, read as bytes: text mode turns CRLF into LF
+        and neither is ever edited. A task with no gold file gets `gold_sql=None`; a missing
+        external-knowledge document raises."""
+        lite = _lite(root)
+        gold_path = lite / "evaluation_suite" / "gold" / "sql" / f"{native_id}.sql"
+        gold = gold_path.read_bytes().decode("utf-8") if gold_path.is_file() else None
 
-            questions.append(
-                Question(
-                    benchmark=BENCHMARK,
-                    uid=uid,
-                    native_id=iid,
-                    db_id=db,
-                    question=rec["question"],
-                    gold_sql=gold,
-                    evidence=evidence,
-                    difficulty=None,
+        ek = raw.get("external_knowledge")
+        evidence = None
+        if ek:
+            doc_dir = lite / "resource" / "documents"
+            doc = doc_dir / ek
+            if not doc.is_file():
+                raise FileNotFoundError(
+                    f"{native_id}: external knowledge {ek} not in {doc_dir}"
                 )
-            )
-    if missing_db:
-        raise MissingDatabase(f"no .sqlite file in {dbdir} for databases: {missing_db}")
-    return Dataset(BENCHMARK, questions, databases)
+            evidence = doc.read_bytes().decode("utf-8")
+        return {
+            "db_id": raw["db"],
+            "question": raw["question"],
+            "gold_sql": gold,
+            "evidence": evidence,
+        }
+
+    def _databases(self, root, questions):
+        files = {p.stem: p for p in sorted((root / "spider2-localdb").glob("*.sqlite"))}
+        folded = {_db_key(k): v for k, v in files.items()}
+        found = {}
+        for db in sorted({q.db_id for q in questions}):
+            path = files.get(db) or folded.get(_db_key(db))
+            if path is not None:
+                found[db] = path
+        return found
+
+
+_spider2_lite = Spider2Lite()
+download = _spider2_lite.download
+load = _spider2_lite.load

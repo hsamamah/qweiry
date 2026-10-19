@@ -19,23 +19,23 @@ from __future__ import annotations
 import json
 import shutil
 import urllib.error
-import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from qweiry.benchmark import Benchmark
 from qweiry.download import (
     ChecksumMismatch,
-    MissingDatabase,
+    drive_url,
     is_macos_cruft,
     sha256_of,
+    stream,
+    swap_in,
 )
-from qweiry.models import Dataset, Question
-from qweiry.paths import data_dir
 
 BENCHMARK = "spider1"
 DRIVE_ID = "1403EGqzIDoHMdQF4c9Bkyl7dZLZ5Wt6J"
 PROJECT_PAGE = "https://yale-lily.github.io/spider"
-URL = f"https://drive.usercontent.google.com/download?id={DRIVE_ID}&export=download&confirm=t"
+URL = drive_url(DRIVE_ID)
 ZIP_NAME = "spider_data.zip"
 ARCHIVE_ROOT = "spider_data"
 # The publisher gives no checksum. These were computed from the real file on 2026-10-14.
@@ -63,8 +63,7 @@ def _verified(path: Path, sha256: str, size: int | None) -> bool:
 def _fetch(url: str, zip_path: Path, sha256: str, size: int | None) -> None:
     part = zip_path.with_name(zip_path.name + ".part")
     try:
-        with urllib.request.urlopen(url, timeout=60) as r, part.open("wb") as f:
-            shutil.copyfileobj(r, f)
+        stream(url, part, timeout=60)
     except (urllib.error.URLError, OSError) as e:
         part.unlink(missing_ok=True)
         raise RuntimeError(
@@ -111,60 +110,53 @@ def _extracted_ok(tree: Path) -> bool:
         return False
 
 
-# --- public API ---------------------------------------------------------------------------------
-def download(dest: Path | None = None) -> Path:
-    """Fetch (verified) and extract Spider 1 dev; idempotent. Returns the benchmark root.
+class Spider1(Benchmark):
+    name = BENCHMARK
 
-    The root holds ``spider_data.zip`` and ``spider_data/`` (dev files + dev databases only).
-    """
-    root = Path(dest) if dest is not None else data_dir() / BENCHMARK
-    root.mkdir(parents=True, exist_ok=True)
-    zip_path = root / ZIP_NAME
-    tree = root / ARCHIVE_ROOT
-    if tree.is_dir() and (tree / "dev.json").is_file() and _extracted_ok(tree):
+    def download(self, dest: Path | None = None) -> Path:
+        """Fetch (verified) and extract Spider 1 dev; idempotent. Returns the benchmark root.
+
+        The root holds ``spider_data.zip`` and ``spider_data/`` (dev files + dev databases only).
+        """
+        root = self.root(dest)
+        root.mkdir(parents=True, exist_ok=True)
+        zip_path = root / ZIP_NAME
+        tree = root / ARCHIVE_ROOT
+        if tree.is_dir() and (tree / "dev.json").is_file() and _extracted_ok(tree):
+            return root
+        if not _verified(zip_path, SHA256, SIZE):
+            _fetch(URL, zip_path, SHA256, SIZE)
+        tmp = root / ".extract.partial"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        _extract_dev(zip_path, tmp)
+        swap_in(tmp / ARCHIVE_ROOT, tree)
+        shutil.rmtree(tmp, ignore_errors=True)
         return root
-    if not _verified(zip_path, SHA256, SIZE):
-        _fetch(URL, zip_path, SHA256, SIZE)
-    tmp = root / ".extract.partial"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir()
-    _extract_dev(zip_path, tmp)
-    shutil.rmtree(tree, ignore_errors=True)
-    (tmp / ARCHIVE_ROOT).replace(tree)
-    shutil.rmtree(tmp, ignore_errors=True)
-    return root
+
+    def _records(self, root: Path):
+        """dev.json ships no id, so `native_id` is the 0-based row index. It cannot detect a
+        reordered file."""
+        rows = json.loads((root / ARCHIVE_ROOT / "dev.json").read_text("utf-8"))
+        return enumerate(rows)
+
+    def _fields(self, native_id, raw, root):
+        """`gold_sql` is `query` verbatim. `evidence` and `difficulty` stay None: dev.json
+        carries neither."""
+        return {
+            "db_id": raw["db_id"],
+            "question": raw["question"],
+            "gold_sql": raw["query"],
+        }
+
+    def _databases(self, root, questions):
+        paths = {
+            d: root / ARCHIVE_ROOT / "database" / d / f"{d}.sqlite"
+            for d in sorted({q.db_id for q in questions})
+        }
+        return {d: p for d, p in paths.items() if p.is_file()}
 
 
-def load(root: Path | None = None) -> Dataset:
-    """Read dev.json and locate the dev .sqlite files. No network.
-
-    native_id is the 0-based row index in dev.json (no id ships); it cannot detect a reordered
-    file. Raises if a uid repeats or a dev database has no .sqlite file.
-    """
-    root = Path(root) if root is not None else data_dir() / BENCHMARK
-    tree = root / ARCHIVE_ROOT
-    rows = json.loads((tree / "dev.json").read_text("utf-8"))
-    questions: list[Question] = []
-    seen: set[str] = set()
-    for i, r in enumerate(rows):
-        uid = f"{BENCHMARK}:{i}"
-        if uid in seen:
-            raise ValueError(f"duplicate uid {uid}")
-        seen.add(uid)
-        questions.append(
-            Question(
-                benchmark=BENCHMARK,
-                uid=uid,
-                native_id=i,
-                db_id=r["db_id"],
-                question=r["question"],
-                gold_sql=r["query"],
-            )
-        )
-    databases: dict[str, Path] = {}
-    for db_id in sorted({q.db_id for q in questions}):
-        p = tree / "database" / db_id / f"{db_id}.sqlite"
-        if not p.is_file():
-            raise MissingDatabase(f"no sqlite file for dev database {db_id!r}: {p}")
-        databases[db_id] = p
-    return Dataset(BENCHMARK, questions, databases)
+_spider1 = Spider1()
+download = _spider1.download
+load = _spider1.load

@@ -50,3 +50,70 @@ def test_extract_all_skips_cruft(tmp_path):
     skipped = extract_all(z, out)
     assert sorted(skipped) == ["__MACOSX/d/._real.txt", "d/.DS_Store"]
     assert [p.name for p in out.rglob("*") if p.is_file()] == ["real.txt"]
+
+
+def test_extract_all_reads_tar_gz_and_skips_cruft(tmp_path):
+    import tarfile
+
+    src = tmp_path / "src"
+    (src / "d").mkdir(parents=True)
+    (src / "d" / "real.txt").write_text("x")
+    (src / "d" / ".DS_Store").write_text("x")
+    tar = tmp_path / "a.tar.gz"
+    with tarfile.open(tar, "w:gz") as tf:
+        tf.add(src / "d", arcname="d")
+    out = tmp_path / "out"
+    skipped = extract_all(tar, out)
+    assert (out / "d" / "real.txt").read_text() == "x"
+    assert not (out / "d" / ".DS_Store").exists()
+    assert skipped == ["d/.DS_Store"]
+
+
+def test_fetch_leaves_no_part_file_on_failure(tmp_path, monkeypatch):
+    from qweiry import download as dl
+
+    def boom(url, **kw):
+        raise OSError("down")
+
+    monkeypatch.setattr(dl.urllib.request, "urlopen", boom)
+    with pytest.raises(OSError):
+        dl.fetch("http://x", tmp_path / "f.zip")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_fetch_publishes_only_a_complete_file(tmp_path, monkeypatch):
+    import io
+
+    from qweiry import download as dl
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(dl.urllib.request, "urlopen", lambda url, **k: Resp(b"abc"))
+    dest = tmp_path / "out.bin"
+    dl.fetch("http://x", dest)
+    assert dest.read_bytes() == b"abc"
+    assert not (tmp_path / "out.bin.part").exists()
+
+
+def test_swap_in_replaces_the_old_tree(tmp_path):
+    from qweiry import download as dl
+
+    dest = tmp_path / "tree"
+    dest.mkdir()
+    (dest / "old").write_text("o")
+    staged = tmp_path / "tree.partial"
+    staged.mkdir()
+    (staged / "new").write_text("n")
+    dl.swap_in(staged, dest)
+    assert [p.name for p in dest.iterdir()] == ["new"] and not staged.exists()
+
+
+def test_drive_url_skips_the_virus_scan_page():
+    from qweiry import download as dl
+
+    assert dl.drive_url("ID").endswith("?id=ID&export=download&confirm=t")

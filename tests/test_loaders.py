@@ -1,5 +1,3 @@
-from importlib import import_module
-
 import pytest
 
 from qweiry import loaders
@@ -11,16 +9,15 @@ def test_unknown_benchmark_names_the_valid_ones():
 
 
 @pytest.mark.parametrize("name", loaders.BENCHMARKS)
-def test_every_benchmark_module_has_download_and_load(name):
-    module = import_module(f"qweiry.{name}")
-    assert callable(module.download) and callable(module.load)
+def test_every_benchmark_is_registered_under_its_own_name(name):
+    assert loaders._BENCHMARKS[name].name == name
 
 
 def test_dispatch_passes_the_root_through(monkeypatch, tmp_path):
     seen = []
     sentinel = object()
     monkeypatch.setitem(
-        loaders._MODULES,
+        loaders._BENCHMARKS,
         "bird",
         type(
             "Stub",

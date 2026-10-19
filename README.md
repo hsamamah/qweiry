@@ -19,7 +19,7 @@ uv run ruff check src tests && uv run ruff format --check src tests
 ## Data
 
 Benchmarks download into `data/`, which is gitignored (`data/bird`, `data/spider1`,
-`data/spider2`). Each loader verifies a pinned sha256 before it extracts anything.
+`data/spider2`, which also holds the Spider 2 DBT data and is the root for `spider2_lite`). Each loader verifies a pinned sha256 before it extracts anything.
 
 ```python
 import qweiry
@@ -36,11 +36,20 @@ working, the error says which file to save by hand and what its sha256 must be.
 **Git worktrees:** `data/` exists only in the main checkout. In a worktree, point the loaders
 at it with `QWEIRY_DATA_DIR=/path/to/main/checkout/data`.
 
+## Adding a benchmark
+
+Each benchmark is a `Benchmark` subclass in `src/qweiry/`. The base class's `load()` guarantees what every benchmark
+shares: `uid = <benchmark>:<native id>`, no repeated uid, and a `.sqlite` file for every database a question names
+(all missing ones are reported at once). A new benchmark writes `download()` and three small hooks, `_records`,
+`_fields` and `_databases`, then registers itself in `loaders.py`. The fetch, verify and extract steps are shared
+helpers in `download.py`. The full contract, how the three current benchmarks differ and a checklist are in
+[`docs/loaders.md`](docs/loaders.md).
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/qweiry/` | `bird.py`, `spider1.py`, `spider2_lite.py` (each with `download()` and `load()`), `download.py` (shared helpers and exceptions), `models.py` (`Question`, `Dataset`), `paths.py`, `results.py` (JSONL results and debug log) |
+| `src/qweiry/` | `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one `Benchmark` subclass each, plus module-level `download()` and `load()`), `download.py` (shared fetch, verify and extract helpers, exceptions), `models.py` (`Question`, `Dataset`), `paths.py`, `results.py` (JSONL results and debug log) |
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
 | `docs/` | Task list, decisions, schedule and meeting notes |

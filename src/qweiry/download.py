@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import tarfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -32,11 +33,39 @@ def verify_sha256(path: Path, expected: str) -> None:
         )
 
 
-def download(url: str, dest: Path) -> None:
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(url) as resp, tmp.open("wb") as out:
+def stream(url: str, dest: Path, *, timeout: float | None = None) -> None:
+    """Copy `url` into `dest` as is. The caller owns atomicity; see `fetch`."""
+    kwargs = {} if timeout is None else {"timeout": timeout}
+    with urllib.request.urlopen(url, **kwargs) as resp, dest.open("wb") as out:
         shutil.copyfileobj(resp, out, length=1 << 20)
+
+
+def fetch(url: str, dest: Path, *, timeout: float | None = None) -> None:
+    """Stream `url` to `dest` through `<dest>.part`, so a failed or killed fetch never leaves
+    a partial file under the final name."""
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        stream(url, tmp, timeout=timeout)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     tmp.replace(dest)
+
+
+def drive_url(file_id: str) -> str:
+    """Public Google Drive file. `confirm=t` skips the virus-scan interstitial for big files."""
+    return (
+        f"https://drive.usercontent.google.com/download?id={file_id}"
+        "&export=download&confirm=t"
+    )
+
+
+def swap_in(staged: Path, dest: Path) -> None:
+    """Replace `dest` with the finished tree `staged`. Extract to a sibling first and call this
+    last, so a killed run never leaves a half-written `dest` and an old tree is removed only
+    once its successor is complete."""
+    shutil.rmtree(dest, ignore_errors=True)
+    staged.replace(dest)
 
 
 def is_macos_cruft(name: str) -> bool:
@@ -55,9 +84,16 @@ def is_macos_cruft(name: str) -> bool:
     return base.startswith("._") or base == ".DS_Store"
 
 
-def extract_all(zip_file: Path, dest: Path) -> list[str]:
-    """Extract to dest, skipping macOS cruft. Returns the skipped member names."""
-    with zipfile.ZipFile(zip_file) as zf:
+def extract_all(archive: Path, dest: Path) -> list[str]:
+    """Extract a .zip or .tar.gz to dest, skipping macOS cruft. Returns the skipped names."""
+    if archive.name.endswith(".tar.gz"):
+        with tarfile.open(archive) as tf:
+            members = tf.getmembers()
+            skipped = [m.name for m in members if is_macos_cruft(m.name)]
+            keep = [m for m in members if not is_macos_cruft(m.name)]
+            tf.extractall(dest, members=keep, filter="data")
+        return skipped
+    with zipfile.ZipFile(archive) as zf:
         skipped = [n for n in zf.namelist() if is_macos_cruft(n)]
         zf.extractall(dest, members=[n for n in zf.namelist() if not is_macos_cruft(n)])
     return skipped

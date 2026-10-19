@@ -4,6 +4,7 @@ spider_data.zip (sha256 pinned in qweiry.spider1)."""
 import hashlib
 import json
 import sqlite3
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def test_download_load_fixture(tmp_path, fixture_zip, monkeypatch):
     root = tmp_path / "root"
     root.mkdir()
     (root / spider1.ZIP_NAME).write_bytes(fixture_zip.read_bytes())
-    monkeypatch.setattr(spider1.urllib.request, "urlopen", _no_network)
+    monkeypatch.setattr(urllib.request, "urlopen", _no_network)
     assert spider1.download(root) == root
     ds = spider1.load(root)
     assert ds.benchmark == "spider1"
@@ -85,7 +86,7 @@ def test_download_idempotent(tmp_path, fixture_zip, monkeypatch):
     spider1.download(root)
     db = spider1.load(root).databases["d1"]
     mtime = db.stat().st_mtime_ns
-    monkeypatch.setattr(spider1.urllib.request, "urlopen", _no_network)
+    monkeypatch.setattr(urllib.request, "urlopen", _no_network)
     spider1.download(root)
     assert db.stat().st_mtime_ns == mtime
 
@@ -110,7 +111,7 @@ def test_checksum_mismatch_never_extracts(tmp_path, fixture_zip, monkeypatch):
             b, self.b = self.b, b""
             return b
 
-    monkeypatch.setattr(spider1.urllib.request, "urlopen", lambda *a, **k: Resp())
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Resp())
     with pytest.raises(ChecksumMismatch, match="manually"):
         spider1.download(root)
     assert not (root / spider1.ARCHIVE_ROOT).exists()
