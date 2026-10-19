@@ -16,38 +16,122 @@ status are under the table.
 The list was drafted before the 09/26 decisions and has not yet been revised; owners were not assigned on 09/26
 ("not needed as of today").
 
+## Explainability is a priority
+
+This project is only worth running if a reader can follow it. Anyone who has not seen the code should be able to say
+what each piece is for, where a rule lives, and why one benchmark differs from another. When a shorter or cleverer
+implementation competes with one that is easier to explain, we choose the one that is easier to explain. In practice:
+
+- **One class per concept, one place per rule.** A rule that holds for every benchmark, variant or run is written once,
+  in the class that owns it, and not repeated in each module that uses it. That is why the tasks below are grouped by
+  class.
+- **Differences are named, not buried.** What is particular to one benchmark or setting sits in a small, named method
+  with a docstring that gives the reason (for example, why Spider 2.0-lite reads gold SQL as bytes).
+- **The docs say why.** Each class group points to a page in `docs/` or a module docstring that explains its contract, so
+  a new person can find where a behaviour lives without reading every file. See [loaders](loaders.md) for the first one.
+- **Uniform shape for new work.** A new benchmark, variant recipe or model follows the same shape as the existing ones
+  and fills in the same few methods.
+
+Recorded as D32 in [decisions](decisions.md), to ratify at the next meeting.
+
+## Tasks by class
+
+Each group is one class (or a small set that belong together) and the tasks that build it. Task numbers and wording are
+unchanged from the original list; only the grouping is new. Of the class names, `Benchmark`, `Question`, `Dataset`,
+`Record` and `ResultsWriter` exist in `src/qweiry/`; the rest are **proposals** for the names we build to, and can change
+until the code exists. A task is still `in progress` or `done` only when its code is in `src/qweiry/`.
+
+This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32), and is to be ratified.
+
+### `Benchmark`
+
+*built: `benchmark.py`, `bird.py`, `spider1.py`, `spider2_lite.py`, `download.py`.* Reads one benchmark into `Question`s and a `Dataset`, and fetches it. One subclass per benchmark; the rules every benchmark shares live in the base class ([loaders](loaders.md)).
+
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
 | T1 | 1 | Data | `download.py` — standard way to download the dataset, fetch archive into `data/`, verify checksum, skip if present | D2 Benchmark | | done |
 | T2 | 1 | Data | Loader interface — `load(benchmark, split)` returns `qid`, `question`, `gold_sql`, `db_id` | D2 Benchmark | | in progress |
+
+### `Database` and `GoldCache`
+
+*proposed.* `Database` wraps one `.sqlite` file: its schema, and read-only execution of a query. `GoldCache` holds the rows of every gold query, run once.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
 | T3 | 1 | Data | `get_schema(db_id)` — tables, columns, types, declared PK/FK | D2 Benchmark | | not started |
 | T4 | 2 | Data | `run_sql(db_id, sql, timeout)` — read-only, returns rows or error | D2 Benchmark | | not started |
 | T5 | 2 | Data | Gold cache — execute every `gold_sql` once, store rows under `data/gold/` | D2 Benchmark | | not started |
-| T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | not started |
-| T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | not started |
+
+### `Variant`, `Mutator` and the answerability check
+
+*proposed.* `Variant` is the record of one degraded question. The mutator is the only code that changes what the agent sees. The check confirms the result is really unanswerable.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
 | T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_qid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
 | T9 | 4 | Data | Fixed op vocabulary — `drop_table`, `drop_column`, `drop_fk`, `redact_evidence`, `none`. Nothing outside this list | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
 | T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | not started |
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | not started |
 | T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | not started |
-| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | not started |
-| T14 | 5 | Harness | Resume — skip any `qid` already present in the jsonl | D7 Logging | | done |
-| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
-| T16 | 5 | Harness | Logging — standard logging to `logs/run-<id>.log`, INFO per item, ERROR on failure | D7 Logging | | done |
 | T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |
+
+### `ModelClient`, `PromptTemplate` and `AgentSetting`
+
+*proposed.* Everything that decides what the model is sent and how it is called: one call site, one versioned prompt, three settings.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
+| T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | not started |
+| T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | not started |
 | T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | not started |
 | T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | not started |
+
+### `Runner`
+
+*proposed.* The loop over questions and variants. It builds each prompt, calls the model and hands the result to the log.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
+| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | not started |
+| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
+
+### `ResultsLog`
+
+*partly built: `results.py` (`Record`, `ResultsWriter`, `read_results`, `completed_uids`).* The one place results are written and read back. Two outputs, never mixed: the results JSONL and the debug log.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
+| T14 | 5 | Harness | Resume — skip any `qid` already present in the jsonl | D7 Logging | | done |
+| T16 | 5 | Harness | Logging — standard logging to `logs/run-<id>.log`, INFO per item, ERROR on failure | D7 Logging | | done |
+
+### `Scorer`
+
+*proposed.* Turns a result into the three judgements and the metrics derived from them. Reads the results log only.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
 | T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | not started |
 | T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | not started |
+
+### Analysis
+
+*a notebook or script, not a class.* Reads scored results and draws the figure.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
 | T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | not started |
 
 ## Notes on status
 
-- **T1** covers BIRD dev, Spider 1 dev and Spider 2.0-lite (local SQLite): `src/qweiry/download.py` (shared helpers) and
-  one `download()` per benchmark module. The checksum is verified before extraction, and a mismatch raises.
+- **T1** covers BIRD dev, Spider 1 dev and Spider 2.0-lite (local SQLite): `src/qweiry/download.py` (shared `fetch`,
+  `stream`, `swap_in`, `extract_all` and hash helpers) and one `download()` method per `Benchmark` subclass. The checksum
+  is verified before extraction, and a mismatch raises. The three flows are not merged into one template because they
+  differ (nested zip, partial extraction, two archives); see [loaders](loaders.md).
 - **T2** is `in progress`: `qweiry.load(benchmark)` works for all three benchmarks, but it loads the dev split only (no
   `split` argument) and keys questions on `uid` (`<benchmark>:<native_id>`) beside the benchmark's own `native_id`, not
-  on `qid`.
+  on `qid`. Since 2026-10-19 each benchmark is a `Benchmark` subclass ([loaders](loaders.md)): the base class's `load()`
+  builds the uid, rejects repeats and reports every missing database at once, and a subclass supplies `_records`,
+  `_fields` and `_databases`. Output was checked identical to the previous loaders on all three real datasets.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written. Nothing calls them from a runner until T13 exists.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
@@ -55,3 +139,18 @@ The list was drafted before the 09/26 decisions and has not yet been revised; ow
 - **Prototyped outside `src/`** (so still `not started`): T4 (`run_sql`), T5 (gold execution, no cache stored), T6 (a
   local model call), T7 (one prompt string), T8 to T13 (variants and a runner loop) and T20 (a provisional `score()`)
   exist only as exploratory notebook code.
+
+## Decisions that shape open tasks (2026-10-19)
+
+Recorded in [decisions](decisions.md); the task rows themselves are not reworded here.
+
+- **T6 model client:** one call site with an adapter for a local Ollama model and one for a hosted API (D4). Both get
+  the same prompt, response format and loop, and every setting sent is recorded (D4, D30).
+- **T7 prompt template:** it asks for the required JSON reply (D29).
+- **T16 logging:** records hold the raw reply, raw stop reason, usage and settings. No category is written at logging
+  time (D7).
+- **T2 and the other `Benchmark` work:** one base class owns the rules every benchmark shares, with per-benchmark
+  differences in named methods (D31, D32).
+- **T20 scoring stubs:** `is_abstention()` reads `action` from the validated reply. A format violation is neither an
+  answer nor an abstention and is counted separately (D29).
+

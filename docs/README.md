@@ -57,6 +57,11 @@ agrees it; git history keeps what it said before.
 - [`schedule.md`](schedule.md) — weeks and deadlines.
 - [`glossary.md`](glossary.md) — what each piece is for.
 
+### Reference — edited with the code
+
+- [`loaders.md`](loaders.md) — how a benchmark becomes a `Dataset`: the shared rules, what each
+  benchmark writes, how the three differ, and how to add one.
+
 ### Meetings — one file per meeting
 
 - [`meetings/`](meetings/) — `YYYY-MM-DD.md` each, agenda before and outcomes
