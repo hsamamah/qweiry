@@ -48,12 +48,12 @@ def _build_tree(root: Path, tasks=TASKS, dbs=("Alpha", "beta_db")) -> None:
     (lite / "evaluation_suite" / "gold" / "sql").mkdir(parents=True)
     (lite / "resource" / "documents").mkdir(parents=True)
     (lite / "spider2-lite.jsonl").write_text(
-        "\n".join(json.dumps(t) for t in tasks) + "\n"
+        "\n".join(json.dumps(t) for t in tasks) + "\n", newline="\n"
     )
     (lite / "evaluation_suite" / "gold" / "sql" / "local001.sql").write_text(
-        "SELECT 1;\n"
+        "SELECT 1;\n", newline="\n"
     )
-    (lite / "resource" / "documents" / "doc.md").write_text("# knowledge\n")
+    (lite / "resource" / "documents" / "doc.md").write_text("# knowledge\n", newline="\n")
     (root / "spider2-localdb").mkdir()
     for d in dbs:
         _make_sqlite(root / "spider2-localdb" / f"{d}.sqlite")
