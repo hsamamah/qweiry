@@ -8,6 +8,9 @@ what it said before. The rules below say when each kind of edit is allowed.
   it, so a row never disagrees with `src/`. Mark `done` only when the code and its tests are in that commit.
 - **Scope** (adding, dropping, reassigning or rewording a task) changes after a meeting agrees it; the meeting file
   records why. "Needs" names the [decisions](decisions.md) a task waits on.
+- **Chores** need no meeting and no agenda time: rewording that only applies a decision already on record (for example
+  `qid` to `uid` after D23), keeping notes and links in step with the code, and fixing typos. Make them directly, in the
+  commit that does the related work.
 
 Status is `not started`, `in progress`, `done` or `dropped`. Exploratory prototypes (notebooks, scratch scripts) do not
 count as progress; a task is `in progress` or `done` only when its code is in `src/qweiry/`. Notes on each non-obvious
@@ -50,7 +53,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
 | T1 | 1 | Data | `download.py` — standard way to download the dataset, fetch archive into `data/`, verify checksum, skip if present | D2 Benchmark | | done |
-| T2 | 1 | Data | Loader interface — `load(benchmark, split)` returns `qid`, `question`, `gold_sql`, `db_id` | D2 Benchmark | | in progress |
+| T2 | 1 | Data | Loader interface — `load(benchmark, split)` returns `uid`, `question`, `gold_sql`, `db_id` | D2 Benchmark | | in progress |
 
 ### `Database` and `GoldCache`
 
@@ -68,7 +71,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_qid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
+| T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_uid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
 | T9 | 4 | Data | Fixed op vocabulary — `drop_table`, `drop_column`, `drop_fk`, `redact_evidence`, `none`. Nothing outside this list | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
 | T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | not started |
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | not started |
@@ -101,7 +104,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T14 | 5 | Harness | Resume — skip any `qid` already present in the jsonl | D7 Logging | | done |
+| T14 | 5 | Harness | Resume — skip any `uid` (with its variant) already present in the jsonl | D7 Logging | | done |
 | T16 | 5 | Harness | Logging — standard logging to `logs/run-<id>.log`, INFO per item, ERROR on failure | D7 Logging | | done |
 
 ### `Scorer`
@@ -128,8 +131,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   is verified before extraction, and a mismatch raises. The three flows are not merged into one template because they
   differ (nested zip, partial extraction, two archives); see [loaders](loaders.md).
 - **T2** is `in progress`: `qweiry.load(benchmark)` works for all three benchmarks, but it loads the dev split only (no
-  `split` argument) and keys questions on `uid` (`<benchmark>:<native_id>`) beside the benchmark's own `native_id`, not
-  on `qid`. Since 2026-10-19 each benchmark is a `Benchmark` subclass ([loaders](loaders.md)): the base class's `load()`
+  `split` argument) and keys questions on `uid` (`<benchmark>:<native_id>`) beside the benchmark's own `native_id`
+  (D23). Since 2026-10-19 each benchmark is a `Benchmark` subclass ([loaders](loaders.md)): the base class's `load()`
   builds the uid, rejects repeats and reports every missing database at once, and a subclass supplies `_records`,
   `_fields` and `_databases`. Output was checked identical to the previous loaders on all three real datasets.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has

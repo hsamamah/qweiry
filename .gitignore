@@ -232,6 +232,8 @@ anaconda_projects/
 docs/*.pdf
 
 # OS files
+# LibreOffice lock files, left beside a document while it is open
+.~lock.*#
 .DS_Store
 Thumbs.db
 
