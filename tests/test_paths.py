@@ -15,6 +15,7 @@ def test_data_dir_env_is_absolute_and_expands_home(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     assert data_dir() == (tmp_path / "relative" / "data").resolve()
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("QWEIRY_DATA_DIR", "~/benchmarks")
     assert data_dir() == (tmp_path / "benchmarks").resolve()
 
