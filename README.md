@@ -16,6 +16,10 @@ uv run pytest -m slow        # also check the real downloaded data (see below)
 uv run ruff check src tests && uv run ruff format --check src tests
 ```
 
+Without uv: `pip install -r requirements.txt` in a Python 3.14 environment installs the same pinned versions and the
+package itself. `uv.lock` is the source; after changing a dependency, regenerate `requirements.txt` with the command at
+its top.
+
 ## Data
 
 Benchmarks download into `data/`, which is gitignored (`data/bird`, `data/spider1`,
