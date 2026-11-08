@@ -124,3 +124,147 @@ def test_from_dataset(tmp_path):
     assert Database.from_dataset(ds, "toy").path == path
     with pytest.raises(KeyError, match="fake has no database 'other'"):
         Database.from_dataset(ds, "other")
+
+
+# --- run_sql (T4, D26) ---------------------------------------------------------------------------------------------
+
+PEOPLE_DDL = """
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, email TEXT, city_id INTEGER REFERENCES city);
+CREATE TABLE city (id INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE pair (id INTEGER PRIMARY KEY, secret TEXT);
+INSERT INTO city VALUES (1, 'Seattle'), (2, 'Boston');
+INSERT INTO pair VALUES (1, 'x');
+"""
+HIDE_EMAIL = frozenset({("people", "email")})
+T = 5.0  # seconds; generous, these queries take milliseconds
+
+
+@pytest.fixture
+def people(tmp_path: Path) -> Database:
+    path = make_db(tmp_path / "people.sqlite", PEOPLE_DDL)
+    con = sqlite3.connect(path)
+    con.executemany(
+        "INSERT INTO people VALUES (?, ?, ?, ?)",
+        [(i, f"p{i}", f"p{i}@x.org", 1 + i % 2) for i in range(1, 1001)],
+    )
+    con.commit()
+    con.close()
+    return Database("people", path)
+
+
+def test_returns_every_row_and_column_names(people):
+    r = people.run_sql("SELECT id, name FROM people", timeout_s=T)
+    assert r.error is None and not r.timed_out
+    assert len(r.rows) == 1000  # no row cap (D26)
+    assert r.columns == ["id", "name"]
+
+
+def test_records_reads_lower_cased(people):
+    r = people.run_sql(
+        "SELECT P.Name FROM People P JOIN city c ON c.id = P.city_id", timeout_s=T
+    )
+    assert {("people", "name"), ("people", "city_id"), ("city", "id")} <= r.reads
+
+
+def test_writes_are_refused_and_the_file_is_unchanged(people):
+    before = hashlib.sha256(people.path.read_bytes()).hexdigest()
+    r = people.run_sql("DELETE FROM city", timeout_s=T)
+    assert r.rows is None and r.error
+    assert hashlib.sha256(people.path.read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "PRAGMA table_info(people)",
+        "SELECT sql FROM sqlite_master",
+        "SELECT sql FROM sqlite_temp_master",
+        "SELECT name FROM pragma_table_info('people')",
+    ],
+)
+def test_schema_lookups_are_blocked(people, sql):
+    r = people.run_sql(sql, timeout_s=T, hidden_columns=HIDE_EMAIL)
+    assert r.rows is None and r.error
+
+
+def test_hidden_column_fails_exactly_like_a_missing_one(people):
+    hidden = people.run_sql(
+        "SELECT p.email FROM people p", timeout_s=T, hidden_columns=HIDE_EMAIL
+    )
+    missing = people.run_sql(
+        "SELECT p.zz_none FROM people p", timeout_s=T, hidden_columns=HIDE_EMAIL
+    )
+    assert hidden.error == missing.error.replace("zz_none", "email")
+
+
+def test_select_star_omits_the_hidden_column(people):
+    r = people.run_sql(
+        "SELECT * FROM people LIMIT 1", timeout_s=T, hidden_columns=HIDE_EMAIL
+    )
+    assert r.columns == ["id", "name", "city_id"]
+
+
+def test_explicit_main_cannot_reach_the_hidden_column(people):
+    r = people.run_sql(
+        'SELECT email FROM main."people"', timeout_s=T, hidden_columns=HIDE_EMAIL
+    )
+    assert r.rows is None and r.error
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT COUNT(*) FROM people",
+        "SELECT id FROM people LIMIT 1",
+        "SELECT c.name FROM people p JOIN city c ON c.id = p.city_id LIMIT 1",
+        "SELECT COUNT(*) FROM main.people",
+    ],
+)
+def test_harmless_queries_on_a_degraded_table_run(people, sql):
+    """Defect 2: the probe refused these with 'not authorized'. Only the hidden column itself is denied now."""
+    r = people.run_sql(sql, timeout_s=T, hidden_columns=HIDE_EMAIL)
+    assert r.error is None, r.error
+
+
+def test_select_star_on_a_two_column_table_runs(people):
+    r = people.run_sql(
+        "SELECT * FROM pair",
+        timeout_s=T,
+        hidden_columns=frozenset({("pair", "secret")}),
+    )
+    assert r.error is None and r.rows == [(1,)]
+
+
+def test_hiding_does_not_leak_into_the_next_call(people):
+    people.run_sql("SELECT 1", timeout_s=T, hidden_columns=HIDE_EMAIL)
+    r = people.run_sql("SELECT email FROM people LIMIT 1", timeout_s=T)
+    assert r.error is None
+
+
+def test_timeout_is_reported_separately(people):
+    forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT COUNT(*) FROM c"
+    r = people.run_sql(forever, timeout_s=0.2)
+    assert r.timed_out and r.rows is None and r.error
+
+
+def test_an_ordinary_error_is_not_a_timeout(people):
+    r = people.run_sql("SELEC nonsense", timeout_s=T)
+    assert r.error and not r.timed_out
+
+
+def test_two_statements_are_an_error_not_a_crash(people):
+    r = people.run_sql("SELECT 1; SELECT 2", timeout_s=T)
+    assert r.rows is None and r.error
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        frozenset({("nope", "x")}),
+        frozenset({("people", "nope")}),
+        frozenset({("pair", "id"), ("pair", "secret")}),
+    ],
+)
+def test_impossible_hiding_raises(people, hidden):
+    with pytest.raises(ValueError):
+        people.run_sql("SELECT 1", timeout_s=T, hidden_columns=hidden)

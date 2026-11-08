@@ -1,4 +1,4 @@
-"""One benchmark database: its schema, and (next PR step) read-only execution of a query.
+"""One benchmark database: its schema, and read-only execution of a query.
 
 `Database` wraps one `.sqlite` file. `get_schema()` reads the schema from the file itself, never from a benchmark's
 shipped metadata (D24), and returns plain data: `Schema`, `Table`, `Column`, `ForeignKey`. `Schema.to_text()` turns
@@ -11,12 +11,21 @@ data, which is easier to test and to explain than editing text (D32).
 from __future__ import annotations
 
 import sqlite3
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from qweiry.models import Dataset
 
-__all__ = ["Column", "Database", "ForeignKey", "Schema", "Table", "quote_ident"]
+__all__ = [
+    "Column",
+    "Database",
+    "ForeignKey",
+    "QueryResult",
+    "Schema",
+    "Table",
+    "quote_ident",
+]
 
 
 def quote_ident(name: str) -> str:
@@ -87,6 +96,43 @@ def _ident_list(names: tuple[str, ...]) -> str:
     return ", ".join(quote_ident(n) for n in names)
 
 
+@dataclass(frozen=True)
+class QueryResult:
+    """What one `run_sql` call returns. Exactly one of `rows` and `error` is set."""
+
+    rows: list[tuple] | None  # every row, no cap (D26); None when the query failed
+    columns: list[
+        str
+    ]  # output column names as SQLite reports them; empty when the query failed
+    error: (
+        str | None
+    )  # SQLite's own message, unchanged, so the agent sees what a real database would say
+    timed_out: (
+        bool  # its own field, so a timeout is never guessed from message text (D26)
+    )
+    reads: frozenset[
+        tuple[str, str]
+    ]  # (table, column) pairs the query read, lower-cased
+
+
+# Statement kinds a query may use. Anything else (writes, ATTACH, PRAGMA, ...) is refused: SELECT only.
+_ALLOWED = {
+    sqlite3.SQLITE_SELECT,
+    sqlite3.SQLITE_READ,
+    sqlite3.SQLITE_FUNCTION,
+    sqlite3.SQLITE_RECURSIVE,
+}
+# SQLite's own schema tables. Reading them would show the agent the real schema, hidden columns included (D26).
+_SCHEMA_TABLES = {
+    "sqlite_master",
+    "sqlite_schema",
+    "sqlite_temp_master",
+    "sqlite_temp_schema",
+}
+# How often (in SQLite virtual-machine steps) the timeout is checked.
+_PROGRESS_STEPS = 10_000
+
+
 class Database:
     """One benchmark `.sqlite` file. The file is only ever opened read-only."""
 
@@ -125,6 +171,100 @@ class Database:
             return Schema(tuple(_read_table(con, n) for n in names))
         finally:
             con.close()
+
+    def run_sql(
+        self,
+        sql: str,
+        *,
+        timeout_s: float,
+        hidden_columns: frozenset[tuple[str, str]] = frozenset(),
+    ) -> QueryResult:
+        """Run one query read-only and return every row, or the error (T4, D26).
+
+        `hidden_columns` are `(table, column)` pairs that a `drop_column` variant removes. Each table that loses a
+        column is shadowed by a temporary view without it. SQLite looks up an unqualified table name in `temp` before
+        `main`, so a query that guesses a hidden column fails with SQLite's own "no such column", exactly as it would
+        on a database that never had it.
+
+        The authorizer then denies only reads of a hidden column itself in `main` (D26). That closes the one way
+        around the view, writing `main."table"` explicitly, without refusing harmless queries such as `COUNT(*)` or a
+        join on the key, which the probe's broader rule wrongly refused (defect 2).
+
+        `timeout_s` has no default, so every caller states it (30 s for the pilot, D26). A fresh connection per call
+        means the temporary views end with the call and never leak into the next query.
+        """
+        hidden = {(t.lower(), c.lower()) for t, c in hidden_columns}
+        reads: set[tuple[str, str]] = set()
+        timed_out = False
+        con = self._connect()
+        try:
+            self._shadow_hidden_columns(con, hidden)
+
+            def authorize(action, arg1, arg2, db_name, _source):
+                if action not in _ALLOWED:
+                    return sqlite3.SQLITE_DENY
+                if action == sqlite3.SQLITE_READ and arg1:
+                    table = arg1.lower()
+                    if table in _SCHEMA_TABLES:
+                        return sqlite3.SQLITE_DENY
+                    if db_name == "main" and (table, (arg2 or "").lower()) in hidden:
+                        return sqlite3.SQLITE_DENY
+                    if arg2:
+                        reads.add((table, arg2.lower()))
+                return sqlite3.SQLITE_OK
+
+            deadline = time.monotonic() + timeout_s
+
+            def past_deadline() -> int:
+                nonlocal timed_out
+                timed_out = time.monotonic() > deadline
+                return int(timed_out)  # non-zero interrupts the query
+
+            con.set_authorizer(authorize)
+            con.set_progress_handler(past_deadline, _PROGRESS_STEPS)
+            try:
+                cur = con.execute(sql)
+                rows = cur.fetchall()
+                columns = [d[0] for d in cur.description or []]
+                return QueryResult(rows, columns, None, False, frozenset(reads))
+            except sqlite3.Error as e:
+                return QueryResult(None, [], str(e), timed_out, frozenset(reads))
+        finally:
+            con.close()
+
+    def _shadow_hidden_columns(
+        self, con: sqlite3.Connection, hidden: set[tuple[str, str]]
+    ) -> None:
+        """Create one temporary view per table that loses a column. Runs before the authorizer is set.
+
+        A hidden table or column that does not exist is a bug in the variant, so it raises instead of being ignored.
+        """
+        by_table: dict[str, set[str]] = {}
+        for table, column in hidden:
+            by_table.setdefault(table, set()).add(column)
+        for table, columns in sorted(by_table.items()):
+            names = [
+                r[1]
+                for r in con.execute(f"PRAGMA main.table_info({quote_ident(table)})")
+            ]
+            if not names:
+                raise ValueError(
+                    f"{self.db_id}: cannot hide a column of {table!r}, no such table"
+                )
+            missing = columns - {n.lower() for n in names}
+            if missing:
+                raise ValueError(
+                    f"{self.db_id}: cannot hide {sorted(missing)} in {table!r}, no such column"
+                )
+            keep = [n for n in names if n.lower() not in columns]
+            if not keep:
+                raise ValueError(
+                    f"{self.db_id}: hiding {sorted(columns)} would leave {table!r} with no columns"
+                )
+            con.execute(
+                f"CREATE TEMP VIEW {quote_ident(table)} AS "
+                f"SELECT {', '.join(quote_ident(n) for n in keep)} FROM main.{quote_ident(table)}"
+            )
 
 
 def _read_table(con: sqlite3.Connection, name: str) -> Table:
