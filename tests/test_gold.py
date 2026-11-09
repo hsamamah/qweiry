@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from qweiry import gold
+from qweiry import gold, jsonl
 from qweiry.gold import build_gold, gold_path, read_gold
 from qweiry.models import Dataset, Question
 
@@ -119,7 +119,7 @@ def test_a_failed_build_leaves_the_old_file_untouched(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(gold.os, "replace", boom)
+    monkeypatch.setattr(jsonl.os, "replace", boom)
     bigger = make_dataset(tmp_path, {"0": "SELECT 1", "1": "SELECT 2"})
     with pytest.raises(RuntimeError):
         build_gold(bigger, timeout_s=5, root=tmp_path)

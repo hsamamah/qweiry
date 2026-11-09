@@ -12,7 +12,7 @@ The status is one of:
   Also excluded and counted, with SQLite's message kept.
 
 The cache is one file per benchmark, ``data/gold/<benchmark>.jsonl``, one entry per line. It is written whole and
-swapped into place, so an interrupted build leaves the previous file untouched. `build_gold` skips a `uid` already in
+swapped into place (`jsonl.write_jsonl`), so an interrupted build leaves the previous file untouched. `build_gold` skips a `uid` already in
 the file, so adding questions later does not re-run the old ones.
 
 The cache does not decide what counts as equal to gold: that rule is one per benchmark and lives with the scorer (D22).
@@ -21,13 +21,13 @@ The cache does not decide what counts as equal to gold: that rule is one per ben
 from __future__ import annotations
 
 import json
-import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from qweiry.database import Database
+from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset
 from qweiry.paths import data_dir
 
@@ -113,13 +113,7 @@ def build_gold(
 def _write(
     benchmark: str, entries: dict[str, GoldEntry], root: Path | str | None
 ) -> None:
-    path = gold_path(benchmark, root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".jsonl.tmp")
-    with tmp.open("w", encoding="utf-8") as fh:
-        for entry in entries.values():
-            fh.write(json.dumps(_encode(entry), ensure_ascii=False) + "\n")
-    os.replace(tmp, path)
+    write_jsonl(gold_path(benchmark, root), (_encode(e) for e in entries.values()))
 
 
 # SQLite values are None, int, float, str or bytes. JSON has no bytes, so a bytes value is stored as
