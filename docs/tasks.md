@@ -113,7 +113,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | not started |
+| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | in progress |
 | T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | not started |
 
 ### Analysis
@@ -157,13 +157,19 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
   column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
   destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.
-  `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns of the
-  hidden column's own table that name its whole name. Not done: the schematic and
-  misleading conditions are not built (the first is a discussion item, the second is T17). `verified` is never set by
-  code: D9 asks for a manual review, so a rebuild keeps stored records. Run on all of BIRD with a 30 s timeout
-  (2026-11-08): 1,532 untouched and 1,510 destructive variants, 22 questions with no column to hide, 0 where the gold
-  query still ran, and the 2 gold timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description sentence (38 of those lose 8 or
-  more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
+  `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns
+  of the hidden column's own table that name its whole name. Not done: the schematic and misleading conditions are not
+  built (the first is a discussion item, the second is T17). `verified` is never set by code: D9 asks for a manual
+  review, so a rebuild keeps stored records. Run on all of BIRD with a 30 s timeout (2026-11-08): 1,532 untouched and
+  1,510 destructive variants, 22 questions with no column to hide, 0 where the gold query still ran, and the 2 gold
+  timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description
+  sentence (38 of those lose 8 or more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
+- **T20** is `in progress`: only the row comparison exists, in `src/qweiry/rows.py`. `rows_match` is BIRD's own rule,
+  read from its evaluation script on 2026-11-08 (the same set of rows, order and duplicates ignored), and `rows_digest`
+  is a fingerprint with the same meaning, so a run record can carry it instead of every row. Checked on all 1,532 BIRD
+  gold results: the digest agrees with the set comparison on every one, and the largest (278,230 rows) takes about 1 s.
+  Using this rule for `matches_gold` is still a proposal (D22, decision 8 in `docs/meetings/2026-11-07-scoring.md`).
+  `is_abstention` and `executes_clean` wait on the Runner's record shape.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written. Nothing calls them from a runner until T13 exists.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
