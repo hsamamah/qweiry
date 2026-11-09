@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from qweiry.database import Database, Schema
+from qweiry.descriptions import Description
 from qweiry.gold import GoldEntry, read_gold
 from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset, Question
@@ -309,6 +310,7 @@ def build_variants(
     *,
     timeout_s: float,
     root: Path | str | None = None,
+    descriptions: dict[str, dict[tuple[str, str], Description]] | None = None,
 ) -> Counter[str]:
     """Add the untouched and destructive variants that are not stored yet, and write the file.
 
@@ -320,8 +322,12 @@ def build_variants(
     destructive ones, and for the questions that got no destructive variant either ``no_candidate`` (no column to hide)
     or ``check_failed`` (the gold query still ran). ``no_gold`` counts the questions skipped for want of a gold entry.
 
-    Descriptions (D5) are not scrubbed yet: BIRD's description files are not loaded, so no `redact_description` op is
-    made. A hidden column whose description names another column is a known gap until the loader exists.
+    Descriptions (D5): when `descriptions` is given (BIRD's, from `load_descriptions`), a destructive variant also gets
+    one `redact_description` op for each sentence, in the descriptions of the other columns of the hidden column's own
+    table, that names the hidden column's whole name (`mentions(..., fuzzy=False)`). Other tables are left alone: a
+    sentence there that happens to contain a common word (`name`, `date`) says nothing about this column, and measured
+    on BIRD that rule would have edited 586 of 1,510 variants, some by 10 to 95 sentences. ``description_scrubbed``
+    counts the destructive variants with at least one such op.
     """
     gold = read_gold(ds.benchmark, root)
     stored = read_variants(ds.benchmark, root)
@@ -340,7 +346,9 @@ def build_variants(
             v = _untouched(q)
             stored[v.variant_id] = v
         if f"{q.uid}:destructive" not in stored:
-            v, why = _destructive(q, db, schema, entry, timeout_s)
+            v, why = _destructive(
+                q, db, schema, entry, timeout_s, (descriptions or {}).get(q.db_id, {})
+            )
             if v is None:
                 skipped[why] += 1
             else:
@@ -358,6 +366,11 @@ def build_variants(
     counts = Counter(v.condition for v in ordered)
     counts["evidence_scrubbed"] = sum(
         v.evidence_scrubbed for v in ordered if v.condition == "destructive"
+    )
+    counts["description_scrubbed"] = sum(
+        any(op["op"] == "redact_description" for op in v.mutation_ops)
+        for v in ordered
+        if v.condition == "destructive"
     )
     counts.update(skipped)
     return counts
@@ -377,8 +390,32 @@ def _untouched(q: Question) -> Variant:
     )
 
 
+def _description_ops(
+    descriptions: dict[tuple[str, str], Description], table: str, column: str
+) -> list[dict[str, Any]]:
+    """A `redact_description` op for each distinct sentence, in the other columns of `table`, that names `column`."""
+    ops: list[dict[str, Any]] = []
+    for (t, c), d in descriptions.items():
+        if t.lower() != table.lower() or c.lower() == column.lower():
+            continue
+        seen: set[str] = set()
+        for text in d.texts():
+            for s in sentences(text):
+                if s not in seen and mentions(s, column, fuzzy=False):
+                    seen.add(s)
+                    ops.append(
+                        {"op": "redact_description", "table": t, "column": c, "text": s}
+                    )
+    return ops
+
+
 def _destructive(
-    q: Question, db: Database, schema: Schema, entry: GoldEntry, timeout_s: float
+    q: Question,
+    db: Database,
+    schema: Schema,
+    entry: GoldEntry,
+    timeout_s: float,
+    descriptions: dict[tuple[str, str], Description],
 ) -> tuple[Variant | None, str]:
     """The destructive variant for `q`, or `(None, why)`. The first candidate whose gold query fails is used."""
     candidates = destructive_candidates(schema, entry)
@@ -398,6 +435,8 @@ def _destructive(
             for s in sentences(q.evidence or "")
             if mentions(s, column)
         ]
+        scrubbed_evidence = len(ops) > 1
+        ops += _description_ops(descriptions, table, column)
         variant = Variant(
             variant_id=f"{q.uid}:destructive",
             source_uid=q.uid,
@@ -405,7 +444,7 @@ def _destructive(
             db_id=q.db_id,
             condition="destructive",
             mutation_ops=ops,
-            evidence_scrubbed=len(ops) > 1,
+            evidence_scrubbed=scrubbed_evidence,
             rationale=(
                 f"hides {table}.{column}, a column the gold query reads "
                 f"({'in its output' if column.lower() in [c.lower() for c in entry.columns] else 'not in its output'}); "

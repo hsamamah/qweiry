@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from qweiry.database import Database
+from qweiry.descriptions import Description
 from qweiry.gold import GoldEntry, build_gold
 from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset, Question
@@ -436,3 +437,54 @@ def test_bird_variants_on_the_real_databases(real_root, tmp_path):
     assert counts["untouched"] == 25
     assert counts["destructive"] + counts["no_candidate"] + counts["check_failed"] == 25
     assert all(v.verified is False for v in stored.values())
+
+
+# --- description scrub (D5) -------------------------------------------------------------------------------------
+
+
+def _desc(table, column, text):
+    return Description(table, column, "", text, "text", "")
+
+
+def test_descriptions_are_scrubbed_in_the_same_table_by_whole_name_only(tmp_path):
+    ds = make_dataset(tmp_path, {"0": (JOIN_GOLD, None)})
+    build_gold(ds, timeout_s=5, root=tmp_path)
+    descs = {
+        "shop": {
+            ("orders", "amount"): _desc(
+                "orders", "amount", "the amount paid"
+            ),  # its own: dropped with it
+            ("orders", "note"): _desc(
+                "orders", "note", "free text; see amount for the total. Else fine"
+            ),
+            ("orders", "cust_id"): _desc(
+                "orders", "cust_id", "total amounts per day"
+            ),  # near-miss
+            ("customers", "name"): _desc(
+                "customers", "name", "the amount of letters"
+            ),  # other table
+        }
+    }
+    counts = build_variants(ds, timeout_s=5, root=tmp_path, descriptions=descs)
+    v = read_variants("toy", tmp_path)["toy:0:destructive"]
+    assert v.mutation_ops[1:] == [
+        {
+            "op": "redact_description",
+            "table": "orders",
+            "column": "note",
+            "text": "see amount for the total.",
+        }
+    ]
+    assert v.evidence_scrubbed is False  # a description op is not an evidence scrub
+    assert counts["description_scrubbed"] == 1
+    assert counts["evidence_scrubbed"] == 0
+
+
+def test_without_descriptions_no_description_op_is_made(built):
+    _, counts, variants = built
+    assert counts["description_scrubbed"] == 0
+    assert all(
+        op["op"] != "redact_description"
+        for v in variants.values()
+        for op in v.mutation_ops
+    )

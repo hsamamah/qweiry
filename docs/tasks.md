@@ -157,11 +157,13 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
   column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
   destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.
-  Not done: `redact_description` is not made because BIRD's description files are not loaded yet, and the schematic and
+  `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns of the
+  hidden column's own table that name its whole name. Not done: the schematic and
   misleading conditions are not built (the first is a discussion item, the second is T17). `verified` is never set by
   code: D9 asks for a manual review, so a rebuild keeps stored records. Run on all of BIRD with a 30 s timeout
   (2026-11-08): 1,532 untouched and 1,510 destructive variants, 22 questions with no column to hide, 0 where the gold
-  query still ran, and the 2 gold timeouts skipped; 914 destructive variants scrub at least one evidence sentence.
+  query still ran, and the 2 gold timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description sentence (38 of those lose 8 or
+  more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written. Nothing calls them from a runner until T13 exists.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still

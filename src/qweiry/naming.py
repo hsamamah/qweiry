@@ -18,6 +18,7 @@ scrub records the sentence it removed, so a reader can see it.
 
 from __future__ import annotations
 
+import operator
 import re
 
 __all__ = ["mentions", "remove_sentence", "sentences", "words"]
@@ -41,13 +42,18 @@ def sentences(text: str) -> list[str]:
     return [s for s in (p.strip() for p in _SENTENCE_END.split(text)) if s]
 
 
-def mentions(text: str, name: str) -> bool:
-    """True when `text` contains the words of `name` in order, allowing one letter of difference per long word."""
+def mentions(text: str, name: str, *, fuzzy: bool = True) -> bool:
+    """True when `text` contains the words of `name` in order, allowing one letter of difference per long word.
+
+    With `fuzzy=False` every word must be equal: the whole name, spelt as the database spells it. The description
+    scrub uses that (D5), because descriptions are long and a near-match there removes text that merely sounds alike.
+    """
     want, have = words(name), words(text)
     if not want:
         return False
+    close = _close if fuzzy else operator.eq
     return any(
-        all(_close(w, have[i + j]) for j, w in enumerate(want))
+        all(close(w, have[i + j]) for j, w in enumerate(want))
         for i in range(len(have) - len(want) + 1)
     )
 

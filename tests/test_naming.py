@@ -81,3 +81,10 @@ def test_remove_sentence_takes_its_separator_with_it(text, sentence, expected):
 def test_removing_a_sentence_that_is_not_there_raises():
     with pytest.raises(ValueError, match="not found"):
         remove_sentence("x; y", "q")
+
+
+def test_without_fuzzy_only_the_exact_words_match():
+    assert not mentions("CreationDate is when", "CreaionDate", fuzzy=False)
+    assert not mentions("the colour of the car", "color", fuzzy=False)
+    assert mentions("the Color of the car", "color", fuzzy=False)
+    assert mentions("Free Meal Count here", "FreeMealCount", fuzzy=False)
