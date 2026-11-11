@@ -63,7 +63,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 |---|---|---|---|---|---|---|
 | T3 | 1 | Data | `get_schema(db_id)` — tables, columns, types, declared PK/FK | D2 Benchmark | | done |
 | T4 | 2 | Data | `run_sql(db_id, sql, timeout)` — read-only, returns rows or error | D2 Benchmark | | done |
-| T5 | 2 | Data | Gold cache — execute every `gold_sql` once, store rows under `data/gold/` | D2 Benchmark | | not started |
+| T5 | 2 | Data | Gold cache — execute every `gold_sql` once, store rows under `data/gold/` | D2 Benchmark | | done |
 
 ### `Variant`, `Mutator` and the answerability check
 
@@ -71,11 +71,11 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_uid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
-| T9 | 4 | Data | Fixed op vocabulary — `drop_table`, `drop_column`, `drop_fk`, `redact_evidence`, `none`. Nothing outside this list | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
+| T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_uid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | done |
+| T9 | 4 | Data | Fixed op vocabulary — `drop_table`, `drop_column`, `drop_fk`, `redact_evidence`, `none`. Nothing outside this list | D9 Unanswerable recipe; D10 Misleading recipe | | done |
 | T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | done |
-| T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | not started |
-| T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | not started |
+| T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | in progress |
+| T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | done |
 | T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |
 
 ### `ModelClient`, `PromptTemplate` and `AgentSetting`
@@ -113,7 +113,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | not started |
+| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | in progress |
 | T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | not started |
 
 ### Analysis
@@ -135,13 +135,48 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   (D23). Since 2026-10-19 each benchmark is a `Benchmark` subclass ([loaders](loaders.md)): the base class's `load()`
   builds the uid, rejects repeats and reports every missing database at once, and a subclass supplies `_records`,
   `_fields` and `_databases`. Output was checked identical to the previous loaders on all three real datasets.
+- **T3 and T4** are `src/qweiry/database.py`, built by Amanpreet (PR #2). One `Database` per `.sqlite` file, so the
+  methods take no `db_id`: `Database.get_schema()` returns plain data (`Schema`, `Table`, `Column`, `ForeignKey`) read
+  from the file, never the shipped metadata (D24), and `Schema.to_text()` gives the prompt text with every identifier
+  quoted. `Database.run_sql(sql, timeout_s=..., hidden_columns=...)` is read-only, returns every row, and reports a
+  timeout in its own field; a hidden column is removed by a temporary view and only reads of it in `main` are denied
+  (D26). The timeout has no default; the pilot passes 30. The row cap is not applied here (D26: no cap for the pilot).
+- **T5** is `src/qweiry/gold.py`: `build_gold(ds, timeout_s=...)` runs each gold query through `Database.run_sql` and
+  `read_gold(benchmark)` reads the entries back, keyed on `uid`. One file per benchmark, `data/gold/<benchmark>.jsonl`,
+  written whole and swapped into place, and a cached `uid` is not run again. Each entry is `ok` (every row, no cap),
+  `timeout` or `error`; the last two are excluded and counted, never fixed (D26). Run on the real data with a 30 s
+  timeout (2026-11-08): BIRD 1,532 ok and 2 timeouts (`bird:518`, `bird:701`); Spider 1 1,032 ok and 2 errors
+  (`spider1:455`, `spider1:456`, text that is not valid UTF-8); Spider 2.0-lite local 24 ok, with 111 tasks that ship
+  no gold SQL. It does not decide what counts as equal to gold (D22) and stores no digest yet.
+- **T8, T9, T11 and T12** are `src/qweiry/variants.py`, with `naming.py` (the one rule for "does this text name that
+  column", D6) and `jsonl.py` (the shared whole-file write). Written against the proposal in
+  `docs/meetings/2026-11-07-variants.md`, which the meeting still has to ratify, and against D9 and D10 as decided on
+  2026-11-07, so the row wordings above are older than the code: the ops are `none`, `drop_fk`, `drop_column`,
+  `redact_evidence` and `redact_description`, and `drop_table` is out (D9). `Variant` is the T8 record and rejects a
+  record that breaks a rule; `validate_op` is T9. **T12** is `check_unanswerable`: the gold query is run with the column
+  hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
+  column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
+  destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.
+  `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns
+  of the hidden column's own table that name its whole name. Not done: the schematic and misleading conditions are not
+  built (the first is a discussion item, the second is T17). `verified` is never set by code: D9 asks for a manual
+  review, so a rebuild keeps stored records. Run on all of BIRD with a 30 s timeout (2026-11-08): 1,532 untouched and
+  1,510 destructive variants, 22 questions with no column to hide, 0 where the gold query still ran, and the 2 gold
+  timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description
+  sentence (38 of those lose 8 or more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
+- **T20** is `in progress`: only the row comparison exists, in `src/qweiry/rows.py`. `rows_match` is BIRD's own rule,
+  read from its evaluation script on 2026-11-08 (the same set of rows, order and duplicates ignored), and `rows_digest`
+  is a fingerprint with the same meaning, so a run record can carry it instead of every row. Checked on all 1,532 BIRD
+  gold results: the digest agrees with the set comparison on every one, and the largest (278,230 rows) takes about 1 s.
+  Using this rule for `matches_gold` is still a proposal (D22, decision 8 in `docs/meetings/2026-11-07-scoring.md`).
+  `is_abstention` and `executes_clean` wait on the Runner's record shape.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written. Nothing calls them from a runner until T13 exists.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
   `open`, so the record shape may change.
-- **Prototyped outside `src/`** (so still `not started`): T4 (`run_sql`), T5 (gold execution, no cache stored), T6 (a
-  local model call), T7 (one prompt string), T8 to T13 (variants and a runner loop) and T20 (a provisional `score()`)
-  exist only as exploratory notebook code.
+- **Prototyped outside `src/`** (so still `not started`): T6 (a
+  local model call), T7 (one prompt string), T13 (a runner loop) and T20 (a provisional `score()`) exist only as
+  exploratory notebook code.
 
 ## Decisions that shape open tasks (2026-10-19)
 
