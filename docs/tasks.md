@@ -73,7 +73,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 |---|---|---|---|---|---|---|
 | T8 | 4 | Data | Variant record format — one JSON record per variant: `variant_id`, `source_uid`, `db_id`, `condition`, mutation ops, `evidence_scrubbed`, `rationale`, `built_by`, `verified` | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
 | T9 | 4 | Data | Fixed op vocabulary — `drop_table`, `drop_column`, `drop_fk`, `redact_evidence`, `none`. Nothing outside this list | D9 Unanswerable recipe; D10 Misleading recipe | | not started |
-| T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | not started |
+| T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | done |
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | not started |
 | T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | not started |
 | T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |

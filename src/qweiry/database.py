@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from qweiry.models import Dataset
@@ -42,6 +43,8 @@ class Column:
     name: str
     type: str  # as declared; "" when the column has no declared type
     not_null: bool
+    # From the benchmark's own description files, not the .sqlite file (D5). Only BIRD ships them, so None is normal.
+    description: str | None = None
 
 
 @dataclass(frozen=True)
@@ -70,26 +73,71 @@ class Schema:
     ]  # in name order, so the prompt text is the same on every machine
 
     def to_text(self) -> str:
-        """CREATE TABLE text for the prompt: names, types and declared keys (D5), every identifier quoted (defect 3)."""
+        """CREATE TABLE text for the prompt: names, types, declared keys and descriptions (D5), identifiers quoted.
+
+        A description is written as an SQL comment after its column, so the text stays valid SQL (defect 3).
+        """
         return "\n\n".join(_table_text(t) for t in self.tables)
+
+    def with_descriptions(
+        self, descriptions: Mapping[str, Mapping[str, str]]
+    ) -> Schema:
+        """This schema with column descriptions added, from one database's `table -> column -> text` map.
+
+        `get_schema()` reads only the .sqlite file (D24); descriptions come from the benchmark's own files, loaded by
+        the data layer, and are joined here. Names match case-insensitively, as SQLite treats them. A description for
+        a table or column the file does not have raises, so a mismatch is reported instead of silently dropped.
+        """
+        tables = {t.name.lower(): t for t in self.tables}
+        updated = dict(tables)
+        for table_name, by_column in descriptions.items():
+            table = tables.get(table_name.lower())
+            if table is None:
+                raise KeyError(f"description for unknown table {table_name!r}")
+            columns = {c.name.lower(): c for c in table.columns}
+            for column_name in by_column:
+                if column_name.lower() not in columns:
+                    raise KeyError(
+                        f"description for unknown column {table_name!r}.{column_name!r}"
+                    )
+            texts = {k.lower(): v for k, v in by_column.items()}
+            updated[table.name.lower()] = replace(
+                table,
+                columns=tuple(
+                    replace(c, description=texts.get(c.name.lower(), c.description))
+                    for c in table.columns
+                ),
+            )
+        return Schema(tuple(updated[t.name.lower()] for t in self.tables))
 
 
 def _table_text(table: Table) -> str:
-    lines = []
+    # Each entry is (definition, description). Commas go between definitions and a description comment after the
+    # comma, so a comment can never swallow the comma that the next line needs.
+    entries: list[tuple[str, str | None]] = []
     for c in table.columns:
-        parts = [quote_ident(c.name)]
-        if c.type:
-            parts.append(c.type)
         # Names and types only (D5): NOT NULL is kept in `Column` but not shown to the model.
-        lines.append("  " + " ".join(parts))
+        entries.append(
+            (quote_ident(c.name) + (f" {c.type}" if c.type else ""), c.description)
+        )
     if table.primary_key:
-        lines.append(f"  PRIMARY KEY ({_ident_list(table.primary_key)})")
+        entries.append((f"PRIMARY KEY ({_ident_list(table.primary_key)})", None))
     for fk in table.foreign_keys:
         target = f" ({_ident_list(fk.to_columns)})" if fk.to_columns else ""
-        lines.append(
-            f"  FOREIGN KEY ({_ident_list(fk.columns)}) REFERENCES {quote_ident(fk.to_table)}{target}"
+        entries.append(
+            (
+                f"FOREIGN KEY ({_ident_list(fk.columns)}) REFERENCES {quote_ident(fk.to_table)}{target}",
+                None,
+            )
         )
-    return f"CREATE TABLE {quote_ident(table.name)} (\n" + ",\n".join(lines) + "\n);"
+    lines = []
+    for i, (definition, description) in enumerate(entries):
+        comma = "," if i < len(entries) - 1 else ""
+        comment = (
+            f" -- {' '.join(description.split())}" if description else ""
+        )  # one line, so the comment ends here
+        lines.append(f"  {definition}{comma}{comment}")
+    return f"CREATE TABLE {quote_ident(table.name)} (\n" + "\n".join(lines) + "\n);"
 
 
 def _ident_list(names: tuple[str, ...]) -> str:
