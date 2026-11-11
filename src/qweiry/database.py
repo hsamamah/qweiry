@@ -79,6 +79,20 @@ class Schema:
         """
         return "\n\n".join(_table_text(t) for t in self.tables)
 
+    def key_columns(self) -> set[tuple[str, str]]:
+        """Lower-cased `(table, column)` pairs in a primary key or on either side of a foreign key.
+
+        Such a column is never dropped: the schema text would show a key over a column that is gone. The variant
+        builder (which never picks one) and `apply_variant` (which refuses one) both use this, so they agree.
+        """
+        keys: set[tuple[str, str]] = set()
+        for t in self.tables:
+            keys |= {(t.name.lower(), c.lower()) for c in t.primary_key}
+            for fk in t.foreign_keys:
+                keys |= {(t.name.lower(), c.lower()) for c in fk.columns}
+                keys |= {(fk.to_table.lower(), c.lower()) for c in fk.to_columns}
+        return keys
+
     def with_descriptions(
         self, descriptions: Mapping[str, Mapping[str, str]]
     ) -> Schema:

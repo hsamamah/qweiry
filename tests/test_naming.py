@@ -79,8 +79,15 @@ def test_remove_sentence_takes_its_separator_with_it(text, sentence, expected):
 
 
 def test_removing_a_sentence_that_is_not_there_raises():
-    with pytest.raises(ValueError, match="not found"):
+    with pytest.raises(ValueError, match="0 times"):
         remove_sentence("x; y", "q")
+
+
+def test_removing_a_sentence_that_occurs_twice_raises():
+    with pytest.raises(
+        ValueError, match="evidence: the sentence to remove occurs 2 times"
+    ):
+        remove_sentence("A. A.", "A.", where="evidence")
 
 
 def test_without_fuzzy_only_the_exact_words_match():

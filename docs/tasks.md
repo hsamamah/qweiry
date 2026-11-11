@@ -153,7 +153,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   `docs/meetings/2026-11-07-variants.md`, which the meeting still has to ratify, and against D9 and D10 as decided on
   2026-11-07, so the row wordings above are older than the code: the ops are `none`, `drop_fk`, `drop_column`,
   `redact_evidence` and `redact_description`, and `drop_table` is out (D9). `Variant` is the T8 record and rejects a
-  record that breaks a rule; `validate_op` is T9. **T12** is `check_unanswerable`: the gold query is run with the column
+  record that breaks a rule; T9 is `src/qweiry/ops.py` (`validate_ops`), which `apply_variant` (T10) also uses, and
+  `build_variants` applies every variant it builds, so the builder and `apply_variant` cannot disagree. **T12** is `check_unanswerable`: the gold query is run with the column
   hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
   column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
   destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from qweiry.agent_view import apply_variant
 from qweiry.database import Database
 from qweiry.descriptions import Description
 from qweiry.gold import GoldEntry, build_gold
@@ -17,8 +18,6 @@ from qweiry.variants import (
     check_unanswerable,
     destructive_candidates,
     read_variants,
-    validate_against_schema,
-    validate_op,
     variants_path,
 )
 
@@ -81,54 +80,6 @@ def good(**kw) -> dict:
     return base | kw
 
 
-# --- the ops (T9) -----------------------------------------------------------------------------------------------
-
-
-def test_every_op_in_the_vocabulary_validates():
-    for op in (
-        {"op": "none"},
-        {
-            "op": "drop_fk",
-            "table": "o",
-            "columns": ["a"],
-            "to_table": "c",
-            "to_columns": ["id"],
-        },
-        {"op": "drop_column", "table": "o", "column": "a"},
-        {"op": "redact_evidence", "text": "s"},
-        {"op": "redact_description", "table": "o", "column": "a", "text": "s"},
-    ):
-        validate_op(op)
-
-
-@pytest.mark.parametrize(
-    "op",
-    [
-        {"op": "drop_table", "table": "o"},  # D9 leaves it out
-        {"op": "drop_column", "table": "o"},  # missing a field
-        {
-            "op": "drop_column",
-            "table": "o",
-            "column": "a",
-            "cue": "x",
-        },  # an extra field
-        {
-            "op": "drop_fk",
-            "table": "o",
-            "columns": [],
-            "to_table": "c",
-            "to_columns": ["id"],
-        },
-        {"op": "redact_evidence", "text": ""},
-        {"table": "o"},
-        "drop_column",
-    ],
-)
-def test_anything_outside_the_vocabulary_raises(op):
-    with pytest.raises(ValueError):
-        validate_op(op)
-
-
 # --- the record (T8) --------------------------------------------------------------------------------------------
 
 
@@ -181,55 +132,6 @@ def test_a_stale_record_with_a_missing_or_extra_key_is_noticed():
         Variant.from_dict({k: v for k, v in d.items() if k != "rationale"})
     with pytest.raises(ValueError, match="keys differ"):
         Variant.from_dict(d | {"native_id": 0})
-
-
-def test_validate_against_schema(tmp_path):
-    schema = make_db(tmp_path).get_schema()
-    validate_against_schema(Variant(**good()), schema)
-
-    def with_ops(*ops):
-        return Variant(**good(mutation_ops=list(ops)))
-
-    with pytest.raises(ValueError, match="no column"):
-        validate_against_schema(
-            with_ops({"op": "drop_column", "table": "orders", "column": "nope"}), schema
-        )
-    with pytest.raises(ValueError, match="part of a key"):
-        validate_against_schema(
-            with_ops({"op": "drop_column", "table": "orders", "column": "cust_id"}),
-            schema,
-        )
-    with pytest.raises(
-        ValueError, match="part of a key"
-    ):  # the parent side of the foreign key
-        validate_against_schema(
-            with_ops({"op": "drop_column", "table": "customers", "column": "id"}),
-            schema,
-        )
-
-
-def test_drop_fk_must_match_a_declared_key(tmp_path):
-    schema = make_db(tmp_path).get_schema()
-    fk = {
-        "op": "drop_fk",
-        "table": "orders",
-        "columns": ["cust_id"],
-        "to_table": "customers",
-        "to_columns": ["id"],
-    }
-    sch = Variant(
-        **good(variant_id="toy:0:schematic", condition="schematic", mutation_ops=[fk])
-    )
-    validate_against_schema(sch, schema)
-    wrong = Variant(
-        **good(
-            variant_id="toy:0:schematic",
-            condition="schematic",
-            mutation_ops=[fk | {"columns": ["amount"]}],
-        )
-    )
-    with pytest.raises(ValueError, match="no declared foreign key"):
-        validate_against_schema(wrong, schema)
 
 
 # --- picking the column (T11) -----------------------------------------------------------------------------------
@@ -376,6 +278,14 @@ def test_a_misspelt_column_is_still_scrubbed_from_the_evidence(built):
         "op": "redact_evidence",
         "text": "CreationDate is when the customer joined",
     }
+
+
+def test_every_built_variant_applies_cleanly(built, tmp_path):
+    ds, _, variants = built
+    schema = make_db(tmp_path).get_schema()
+    questions = {q.uid: q for q in ds.questions}
+    for v in variants.values():
+        apply_variant(questions[v.source_uid], schema, v.mutation_ops)
 
 
 def test_untouched_is_the_control(built):

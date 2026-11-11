@@ -4,8 +4,8 @@
 `Schema` data, the evidence and the descriptions, and lists the columns `Database.run_sql` must hide. Returning all
 three together means the prompt and the query connection can never disagree about what is hidden.
 
-The op vocabulary is fixed (T9, `docs/meetings/2026-11-07-variants.md`): `none`, `drop_fk`, `drop_column`,
-`redact_evidence`, `redact_description`. Anything else raises. `apply_variant` only applies what the variant record
+The op vocabulary is fixed (T9) and checked by `qweiry.ops.validate_ops`, the same check the variant record uses:
+`none`, `drop_fk`, `drop_column`, `redact_evidence`, `redact_description`. Anything else raises. `apply_variant` only applies what the variant record
 says; choosing which column or sentence to remove is the variant builder's job (T11).
 """
 
@@ -16,17 +16,10 @@ from typing import Any
 
 from qweiry.database import Schema, Table
 from qweiry.models import Question
+from qweiry.naming import remove_sentence
+from qweiry.ops import validate_ops
 
-__all__ = ["OPS", "AgentView", "apply_variant"]
-
-# Each op and the fields it must have, exactly. A missing or extra field raises, so a typo cannot be ignored.
-OPS: dict[str, frozenset[str]] = {
-    "none": frozenset(),
-    "drop_fk": frozenset({"table", "columns", "to_table", "to_columns"}),
-    "drop_column": frozenset({"table", "column"}),
-    "redact_evidence": frozenset({"text"}),
-    "redact_description": frozenset({"table", "column", "text"}),
-}
+__all__ = ["AgentView", "apply_variant"]
 
 
 @dataclass(frozen=True)
@@ -48,11 +41,11 @@ def apply_variant(
     Tables and columns are looked up in the schema as loaded, and the ops are applied in order to a copy. Names
     match case-insensitively, as SQLite treats them.
     """
-    _check_ops(ops)
+    validate_ops(ops)
     loaded = {
         t.name.lower(): t for t in schema.tables
     }  # names are always looked up here, never in the edited copy
-    _check_no_key_column_dropped(ops, loaded)
+    _check_no_key_column_dropped(ops, schema)
     tables = dict(loaded)  # the copy the ops edit
 
     evidence = question.evidence
@@ -67,7 +60,7 @@ def apply_variant(
                 raise ValueError(
                     f"{question.uid}: redact_evidence, but the question has no evidence"
                 )
-            evidence = _remove_sentence(
+            evidence = remove_sentence(
                 evidence, op["text"], where=f"{question.uid} evidence"
             )
             continue
@@ -95,39 +88,13 @@ def apply_variant(
     return AgentView(new_schema, evidence or None, frozenset(hidden))
 
 
-def _check_ops(ops: list[dict[str, Any]]) -> None:
-    """The record rules `apply_variant` itself depends on: a known op, its exact fields, `none` alone, never empty."""
-    if not ops:
-        raise ValueError(
-            "a variant needs at least one op; untouched is [{'op': 'none'}]"
-        )
-    for op in ops:
-        kind = op.get("op")
-        if kind not in OPS:
-            raise ValueError(f"unknown op {kind!r}; allowed: {sorted(OPS)}")
-        fields = set(op) - {"op"}
-        if fields != OPS[kind]:
-            raise ValueError(
-                f"{kind} needs fields {sorted(OPS[kind])}, got {sorted(fields)}"
-            )
-    if any(op["op"] == "none" for op in ops) and len(ops) > 1:
-        raise ValueError("'none' must be the only op")
-
-
-def _check_no_key_column_dropped(
-    ops: list[dict[str, Any]], tables: dict[str, Table]
-) -> None:
+def _check_no_key_column_dropped(ops: list[dict[str, Any]], schema: Schema) -> None:
     """Dropping a primary- or foreign-key column raises, checked against the schema as loaded.
 
     Checking the loaded schema, not the one being edited, means a `drop_fk` earlier in the same variant cannot make
     its own columns droppable. A column another table's foreign key points at counts as a key column too.
     """
-    key_columns: set[tuple[str, str]] = set()
-    for t in tables.values():
-        key_columns |= {(t.name.lower(), c.lower()) for c in t.primary_key}
-        for fk in t.foreign_keys:
-            key_columns |= {(t.name.lower(), c.lower()) for c in fk.columns}
-            key_columns |= {(fk.to_table.lower(), c.lower()) for c in fk.to_columns}
+    key_columns = schema.key_columns()
     for op in ops:
         if (
             op["op"] == "drop_column"
@@ -182,24 +149,10 @@ def _redact_description(table: Table, column: str, sentence: str) -> Table:
                 )
             c = replace(
                 c,
-                description=_remove_sentence(
+                description=remove_sentence(
                     c.description, sentence, where=f"{table.name}.{column}"
                 )
                 or None,
             )
         columns.append(c)
     return replace(table, columns=tuple(columns))
-
-
-def _remove_sentence(text: str, sentence: str, *, where: str) -> str:
-    """Remove `sentence` from `text`. It must occur exactly once, so the record says unambiguously what was cut.
-
-    Only the whitespace where the sentence was is tidied; the rest of the text is left exactly as shipped.
-    """
-    count = text.count(sentence)
-    if count != 1:
-        raise ValueError(
-            f"{where}: the sentence to remove occurs {count} times, expected exactly once: {sentence!r}"
-        )
-    before, after = text.split(sentence, 1)
-    return (before.rstrip() + " " + after.lstrip()).strip()
