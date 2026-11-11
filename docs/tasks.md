@@ -61,8 +61,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T3 | 1 | Data | `get_schema(db_id)` — tables, columns, types, declared PK/FK | D2 Benchmark | | not started |
-| T4 | 2 | Data | `run_sql(db_id, sql, timeout)` — read-only, returns rows or error | D2 Benchmark | | not started |
+| T3 | 1 | Data | `get_schema(db_id)` — tables, columns, types, declared PK/FK | D2 Benchmark | | done |
+| T4 | 2 | Data | `run_sql(db_id, sql, timeout)` — read-only, returns rows or error | D2 Benchmark | | done |
 | T5 | 2 | Data | Gold cache — execute every `gold_sql` once, store rows under `data/gold/` | D2 Benchmark | | not started |
 
 ### `Variant`, `Mutator` and the answerability check
