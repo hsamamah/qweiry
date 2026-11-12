@@ -84,8 +84,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | not started |
-| T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | not started |
+| T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | done |
+| T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | done |
 | T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | not started |
 | T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | not started |
 
