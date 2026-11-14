@@ -1,9 +1,10 @@
 # qweiry
 
 Does a text-to-SQL agent answer, refuse or ask when the schema it is given has been
-degraded? This repository holds the experiment: benchmark loaders (BIRD dev, Spider 1 dev,
-Spider 2.0-lite local) and the results log. Decisions, the task list and the schedule are in
-[docs/](docs/README.md).
+degraded? This repository holds the experiment: benchmark loaders (BIRD dev, Spider 1 dev, Spider 2.0-lite local),
+read-only database access, the gold cache, the variant builder and `apply_variant`, the prompt template and model
+client, and the results log. The runner and the scorer are not built yet. Decisions, the task list and the schedule
+are in [docs/](docs/README.md).
 
 ## Setup
 
@@ -37,6 +38,23 @@ ds.questions[0].uid          # "bird:0": <benchmark>:<native id>, unique across 
 Spider 1's download goes through an undocumented Google Drive confirmation step. If it stops
 working, the error says which file to save by hand and what its sha256 must be.
 
+## Gold cache and variants
+
+The gold cache runs every gold query once and stores its rows; the variants are built from it. Both are written to
+`data/` (`data/gold/<benchmark>.jsonl`, `data/variants/<benchmark>.jsonl`), and a rebuild skips what is already stored.
+
+```python
+from qweiry.descriptions import load_descriptions
+from qweiry.gold import build_gold
+from qweiry.variants import build_variants
+
+build_gold(ds, timeout_s=30)                                            # counts of ok, timeout and error
+build_variants(ds, timeout_s=30, descriptions=load_descriptions())      # BIRD; counts of each outcome
+```
+
+`build_variants` makes an untouched and a destructive variant per question and applies each one with
+`apply_variant` before keeping it. `verified` is never set by code: each destructive variant needs a manual review (D9).
+
 **Git worktrees:** `data/` exists only in the main checkout. In a worktree, point the loaders
 at it with `QWEIRY_DATA_DIR=/path/to/main/checkout/data`.
 
@@ -53,7 +71,7 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 
 | Path | What |
 |---|---|
-| `src/qweiry/` | `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one `Benchmark` subclass each, plus module-level `download()` and `load()`), `download.py` (shared fetch, verify and extract helpers, exceptions), `models.py` (`Question`, `Dataset`), `paths.py`, `results.py` (JSONL results and debug log) |
+| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `results.py` (JSONL results and debug log). **Scoring:** `rows.py` (BIRD's row comparison). Shared: `jsonl.py` |
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
 | `docs/` | Task list, decisions, schedule and meeting notes |

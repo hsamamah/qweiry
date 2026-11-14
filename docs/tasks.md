@@ -41,8 +41,8 @@ Recorded as D32 in [decisions](decisions.md), to ratify at the next meeting.
 
 Each group is one class (or a small set that belong together) and the tasks that build it. Task numbers and wording are
 unchanged from the original list; only the grouping is new. Of the class names, `Benchmark`, `Question`, `Dataset`,
-`Record` and `ResultsWriter` exist in `src/qweiry/`; the rest are **proposals** for the names we build to, and can change
-until the code exists. A task is still `in progress` or `done` only when its code is in `src/qweiry/`.
+`Database`, `Variant`, `PromptTemplate`, `ModelClient`, `Record` and `ResultsWriter` exist in `src/qweiry/`; the rest
+(`Runner`, `Scorer`) are **proposals** for the names we build to, and can change until the code exists. A task is still `in progress` or `done` only when its code is in `src/qweiry/`.
 
 This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32), and is to be ratified.
 
@@ -57,7 +57,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 ### `Database` and `GoldCache`
 
-*proposed.* `Database` wraps one `.sqlite` file: its schema, and read-only execution of a query. `GoldCache` holds the rows of every gold query, run once.
+*built: `database.py`, `gold.py`, `descriptions.py`.* `Database` wraps one `.sqlite` file: its schema, and read-only execution of a query. `GoldCache` holds the rows of every gold query, run once.
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
@@ -67,7 +67,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 ### `Variant`, `Mutator` and the answerability check
 
-*proposed.* `Variant` is the record of one degraded question. The mutator is the only code that changes what the agent sees. The check confirms the result is really unanswerable.
+*built: `variants.py`, `ops.py`, `agent_view.py`, `naming.py`.* `Variant` is the record of one degraded question. The mutator is the only code that changes what the agent sees. The check confirms the result is really unanswerable.
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
@@ -80,14 +80,14 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 ### `ModelClient`, `PromptTemplate` and `AgentSetting`
 
-*proposed.* Everything that decides what the model is sent and how it is called: one call site, one versioned prompt, three settings.
+*built: `prompt.py`, `model_client.py`.* Everything that decides what the model is sent and how it is called: one call site, one versioned prompt, three settings.
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
 | T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | done |
 | T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | done |
-| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | not started |
-| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | not started |
+| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | in progress |
+| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | in progress |
 
 ### `Runner`
 
@@ -109,7 +109,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 ### `Scorer`
 
-*proposed.* Turns a result into the three judgements and the metrics derived from them. Reads the results log only.
+*partly built: `rows.py`.* Turns a result into the three judgements and the metrics derived from them. Reads the results log only.
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
@@ -135,12 +135,16 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   (D23). Since 2026-10-19 each benchmark is a `Benchmark` subclass ([loaders](loaders.md)): the base class's `load()`
   builds the uid, rejects repeats and reports every missing database at once, and a subclass supplies `_records`,
   `_fields` and `_databases`. Output was checked identical to the previous loaders on all three real datasets.
-- **T3 and T4** are `src/qweiry/database.py`, built by Amanpreet (PR #2). One `Database` per `.sqlite` file, so the
+- **T3 and T4** are `src/qweiry/database.py`, built by Amanpreet (PR #2; descriptions and `Schema.key_columns()` added
+  in PR #5). One `Database` per `.sqlite` file, so the
   methods take no `db_id`: `Database.get_schema()` returns plain data (`Schema`, `Table`, `Column`, `ForeignKey`) read
   from the file, never the shipped metadata (D24), and `Schema.to_text()` gives the prompt text with every identifier
   quoted. `Database.run_sql(sql, timeout_s=..., hidden_columns=...)` is read-only, returns every row, and reports a
   timeout in its own field; a hidden column is removed by a temporary view and only reads of it in `main` are denied
-  (D26). The timeout has no default; the pilot passes 30. The row cap is not applied here (D26: no cap for the pilot).
+  (D26). The timeout has no default; the pilot passes 30. The row cap is not applied here (D26: no cap for the pilot). `Column.description` holds a column's description,
+  joined from the benchmark's files by `Schema.with_descriptions()` and shown as an SQL comment in the schema text (D5).
+  Which of BIRD's three text fields go into it is agreed (the description and the value notes, not the readable name;
+  Hani and Amanpreet on Teams, 2026-11-11), but the join is not written yet.
 - **T5** is `src/qweiry/gold.py`: `build_gold(ds, timeout_s=...)` runs each gold query through `Database.run_sql` and
   `read_gold(benchmark)` reads the entries back, keyed on `uid`. One file per benchmark, `data/gold/<benchmark>.jsonl`,
   written whole and swapped into place, and a cached `uid` is not run again. Each entry is `ok` (every row, no cap),
@@ -154,8 +158,9 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   2026-11-07, so the row wordings above are older than the code: the ops are `none`, `drop_fk`, `drop_column`,
   `redact_evidence` and `redact_description`, and `drop_table` is out (D9). `Variant` is the T8 record and rejects a
   record that breaks a rule; T9 is `src/qweiry/ops.py` (`validate_ops`), which `apply_variant` (T10) also uses, and
-  `build_variants` applies every variant it builds, so the builder and `apply_variant` cannot disagree. **T12** is `check_unanswerable`: the gold query is run with the column
-  hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
+  `build_variants` applies every variant it builds, so the builder and `apply_variant` cannot disagree (description
+  ops are left out of that check until the description join exists). **T12** is `check_unanswerable`: the gold query is
+  run with the column hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
   column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
   destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.
   `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns
@@ -165,6 +170,21 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   1,510 destructive variants, 22 questions with no column to hide, 0 where the gold query still ran, and the 2 gold
   timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description
   sentence (38 of those lose 8 or more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
+- **T10** is `src/qweiry/agent_view.py`, built by Amanpreet (PR #5): `apply_variant(question, schema, ops)` returns an
+  `AgentView` (the edited schema, the evidence and the hidden columns together), so the prompt and `run_sql` cannot
+  disagree about what is hidden. It never touches the database file, refuses to drop a key column, and removes a
+  sentence only if it occurs exactly once (`naming.remove_sentence`).
+- **T6 and T7** are `src/qweiry/model_client.py` and `src/qweiry/prompt.py`, built by Amanpreet (PR #6). `ModelClient`
+  has one method, `complete(messages)`; `OllamaClient` always sends temperature, seed and context length, retries only
+  server errors, and records every setting sent plus the Ollama version and model digest (D7). `FakeClient` gives
+  scripted replies for tests. The hosted-API client (D4) is not written. `PromptTemplate` holds the shared base (user
+  turn and feedback messages, `docs/meetings/2026-11-09-prompt-phrasings.md`) and `validate` checks each reply against
+  D29 with no lenient parsing; a code fence is its own violation, so fences can be counted.
+- **T18** is `in progress`: the three settings and the actions each allows are `ALLOWED_ACTIONS` in `prompt.py`, and
+  always-answer is enforced by `validate` (an `abstain` is a format violation, D11). What answers an `ask` is still open
+  (D13), and no runner uses the settings yet.
+- **T19** is `in progress`: Hani's phrasing (`HANI_V1`) is in `prompt.py`, with the round limit filled from the same
+  `max_rounds` the runner uses. Amanpreet's phrasing is not written yet (D12: one each).
 - **T20** is `in progress`: only the row comparison exists, in `src/qweiry/rows.py`. `rows_match` is BIRD's own rule,
   read from its evaluation script on 2026-11-08 (the same set of rows, order and duplicates ignored), and `rows_digest`
   is a fingerprint with the same meaning, so a run record can carry it instead of every row. Checked on all 1,532 BIRD
@@ -175,9 +195,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   already written. Nothing calls them from a runner until T13 exists.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
   `open`, so the record shape may change.
-- **Prototyped outside `src/`** (so still `not started`): T6 (a
-  local model call), T7 (one prompt string), T13 (a runner loop) and T20 (a provisional `score()`) exist only as
-  exploratory notebook code.
+- **Prototyped outside `src/`** (so still `not started`): T13 (a runner loop) exists only as exploratory notebook
+  code.
 
 ## Decisions that shape open tasks (2026-10-19)
 
