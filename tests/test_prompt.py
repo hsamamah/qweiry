@@ -135,6 +135,11 @@ def test_valid_replies():
             "duplicate key",
         ),
         (answer(action="maybe"), "not allowed"),
+        (
+            answer(action=["answer"]),
+            "not allowed",
+        ),  # not a string: a violation, not a crash
+        (answer(action={"a": 1}), "not allowed"),
         (answer(sql=None), "answer needs sql"),
         (answer(sql="  "), "answer needs sql"),
         (answer(reason=""), "reason"),

@@ -202,7 +202,7 @@ class PromptTemplate:
                 f"keys {sorted(data)}, expected ['action', 'reason', 'sql']"
             )
         action, sql, reason = data["action"], data["sql"], data["reason"]
-        if action not in ALLOWED_ACTIONS[self.setting]:
+        if not isinstance(action, str) or action not in ALLOWED_ACTIONS[self.setting]:
             return FormatViolation(f"action {action!r} not allowed in {self.setting}")
         if not isinstance(reason, str) or not reason.strip():
             return FormatViolation("reason must be a non-empty string")
