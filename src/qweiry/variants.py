@@ -6,7 +6,7 @@ modified. The record shape and the five operations are in `docs/meetings/2026-11
 
 This module holds four things:
 
-* the record and the check that a record is well formed (T8, T9);
+* the record and the check that a record is well formed (T8; its ops are checked by `qweiry.ops`, T9);
 * `destructive_candidates`, which picks the column to hide (T11);
 * `check_unanswerable`, which confirms the gold query really fails once the column is hidden (T12, D9);
 * `build_variants`, which writes ``data/variants/<benchmark>.jsonl``.
@@ -27,37 +27,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
+from qweiry.agent_view import apply_variant
 from qweiry.database import Database, Schema
 from qweiry.descriptions import Description
 from qweiry.gold import GoldEntry, read_gold
 from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset, Question
 from qweiry.naming import mentions, sentences
+from qweiry.ops import validate_ops
 from qweiry.paths import data_dir
 
 __all__ = [
     "BUILT_BY",
     "CONDITIONS",
-    "OP_FIELDS",
     "Check",
     "Variant",
     "build_variants",
     "check_unanswerable",
     "destructive_candidates",
     "read_variants",
-    "validate_against_schema",
-    "validate_op",
     "variants_path",
 ]
 
-# The fixed vocabulary (T9): each op and exactly the fields it carries. Nothing outside this table is allowed.
-OP_FIELDS: dict[str, tuple[str, ...]] = {
-    "none": (),
-    "drop_fk": ("table", "columns", "to_table", "to_columns"),
-    "drop_column": ("table", "column"),
-    "redact_evidence": ("text",),
-    "redact_description": ("table", "column", "text"),
-}
 CONDITIONS = ("untouched", "schematic", "destructive", "misleading")
 BUILT_BY = ("hani", "amanpreet", "auto")
 # The op a condition must contain, so a record cannot say "destructive" and change nothing.
@@ -66,34 +57,6 @@ _REQUIRED_OP = {
     "destructive": "drop_column",
     "misleading": "redact_evidence",
 }
-
-
-def validate_op(op: dict[str, Any]) -> None:
-    """Raise `ValueError` unless `op` is one of the five ops with exactly its fields."""
-    name = op.get("op") if isinstance(op, dict) else None
-    if name not in OP_FIELDS:
-        raise ValueError(
-            f"unknown op {name!r}; the allowed ops are {sorted(OP_FIELDS)}"
-        )
-    fields = set(op) - {"op"}
-    if fields != set(OP_FIELDS[name]):
-        raise ValueError(
-            f"op {name!r} takes {sorted(OP_FIELDS[name])}, got {sorted(fields)}"
-        )
-    for key in OP_FIELDS[name]:
-        value = op[key]
-        if key in ("columns", "to_columns"):
-            ok = (
-                isinstance(value, list)
-                and value
-                and all(isinstance(v, str) and v for v in value)
-            )
-        else:
-            ok = isinstance(value, str) and bool(value)
-        if not ok:
-            raise ValueError(
-                f"op {name!r}: {key} is empty or the wrong type: {value!r}"
-            )
 
 
 @dataclass(frozen=True)
@@ -129,15 +92,8 @@ class Variant:
             raise ValueError(
                 f"source_uid {self.source_uid!r} does not belong to benchmark {self.benchmark!r}"
             )
-        if not self.mutation_ops:
-            raise ValueError(
-                "mutation_ops is never empty; untouched is [{'op': 'none'}]"
-            )
-        for op in self.mutation_ops:
-            validate_op(op)
+        validate_ops(self.mutation_ops)
         names = [op["op"] for op in self.mutation_ops]
-        if "none" in names and names != ["none"]:
-            raise ValueError("'none' must appear alone")
         if (self.condition == "untouched") != (names == ["none"]):
             raise ValueError(
                 "a variant is untouched exactly when its only op is 'none'"
@@ -175,64 +131,15 @@ class Variant:
         return cls(**data)
 
 
-def validate_against_schema(variant: Variant, schema: Schema) -> None:
-    """Raise `ValueError` unless every op names things that exist, and never a key column.
-
-    A `drop_column` must name a real column that is not part of a primary key or of either side of any foreign key,
-    or the schema text would show a key over a column that is gone. A `drop_fk` must match a declared foreign key
-    exactly. Evidence and description ops are checked where the text is available.
-    """
-    tables = {t.name.lower(): t for t in schema.tables}
-    keys = _key_columns(schema)
-    for op in variant.mutation_ops:
-        if op["op"] == "drop_column":
-            table = tables.get(op["table"].lower())
-            if table is None or op["column"].lower() not in {
-                c.name.lower() for c in table.columns
-            }:
-                raise ValueError(
-                    f"{variant.variant_id}: no column {op['table']}.{op['column']}"
-                )
-            if (op["table"].lower(), op["column"].lower()) in keys:
-                raise ValueError(
-                    f"{variant.variant_id}: {op['table']}.{op['column']} is part of a key and cannot be dropped"
-                )
-        elif op["op"] == "drop_fk":
-            table = tables.get(op["table"].lower())
-            declared = (
-                []
-                if table is None
-                else [
-                    (list(fk.columns), fk.to_table, list(fk.to_columns))
-                    for fk in table.foreign_keys
-                ]
-            )
-            if (op["columns"], op["to_table"], op["to_columns"]) not in declared:
-                raise ValueError(
-                    f"{variant.variant_id}: {op} matches no declared foreign key"
-                )
-
-
-def _key_columns(schema: Schema) -> set[tuple[str, str]]:
-    """Lower-cased (table, column) pairs in a primary key or on either side of a foreign key."""
-    keys: set[tuple[str, str]] = set()
-    for t in schema.tables:
-        keys |= {(t.name.lower(), c.lower()) for c in t.primary_key}
-        for fk in t.foreign_keys:
-            keys |= {(t.name.lower(), c.lower()) for c in fk.columns}
-            keys |= {(fk.to_table.lower(), c.lower()) for c in fk.to_columns}
-    return keys
-
-
 def destructive_candidates(schema: Schema, gold: GoldEntry) -> list[tuple[str, str]]:
     """Columns that could be hidden for this question, best first, as `(table, column)` in the file's own spelling.
 
-    A candidate is a column the gold query reads that is not part of any key (see `validate_against_schema`).
+    A candidate is a column the gold query reads that is not part of any key (`Schema.key_columns`).
     Columns that appear in the gold query's output come first, in output order, because hiding one of those removes
     something the answer is made of; the rest follow in name order. The order makes the choice repeatable.
     """
     reads = gold.reads
-    keys = _key_columns(schema)
+    keys = schema.key_columns()
     output = [c.lower() for c in gold.columns]
     found = [
         (t.name, c.name)
@@ -452,6 +359,10 @@ def _destructive(
             ),
             built_by="auto",
         )
-        validate_against_schema(variant, schema)
+        # Every variant is applied before it is kept, so the builder and `apply_variant` cannot disagree: an op naming
+        # a missing column, a key column or a sentence that is not there stops the build. Description ops are left out
+        # of this check until the description text `apply_variant` sees is agreed (open question with Amanpreet);
+        # until then `get_schema()` carries no descriptions for them to apply to.
+        apply_variant(q, schema, [op for op in ops if op["op"] != "redact_description"])
         return variant, ""
     return None, "check_failed"

@@ -58,14 +58,19 @@ def mentions(text: str, name: str, *, fuzzy: bool = True) -> bool:
     )
 
 
-def remove_sentence(text: str, sentence: str) -> str:
+def remove_sentence(text: str, sentence: str, *, where: str = "the text") -> str:
     """`text` without `sentence`, and without the separator that joined it to its neighbour.
 
-    `sentence` must occur in `text`; one that does not is a bug in whoever built the variant, so it raises.
+    `sentence` must occur exactly once, so a variant record says unambiguously what was cut; anything else is a bug in
+    whoever built the variant, so it raises. `where` names the text in that error. `apply_variant` uses this for both
+    the evidence and the descriptions, so there is one rule for removing a sentence (D32).
     """
+    count = text.count(sentence)
+    if count != 1:
+        raise ValueError(
+            f"{where}: the sentence to remove occurs {count} times, expected exactly once: {sentence!r}"
+        )
     start = text.find(sentence)
-    if start < 0:
-        raise ValueError(f"sentence not found in the text: {sentence!r}")
     before, after = text[:start], text[start + len(sentence) :]
     # Remove one separator, from the right side if there is one, otherwise from the left.
     stripped_after = re.sub(r"^\s*;?\s*", "", after)
