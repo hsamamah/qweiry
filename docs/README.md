@@ -49,8 +49,9 @@ on BIRD.
 
 ### Living documents — edited in place
 
-These hold the project's current state. Change a row only after a meeting
-agrees it; git history keeps what it said before.
+These hold the project's current state. Change a row only after Hani and
+Amanpreet agree, in writing (a Teams reply is enough) or at a meeting; git
+history keeps what it said before.
 
 - [`decisions.md`](decisions.md) — every open and settled decision (D1, D2, ...).
 - [`tasks.md`](tasks.md) — the task list with owners and status (T1, T2, ...).

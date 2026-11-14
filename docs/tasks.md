@@ -6,8 +6,8 @@ what it said before. The rules below say when each kind of edit is allowed.
 **Rules:**
 - **Progress** (`not started` to `in progress` or `done`) is edited in the same commit as the code and tests that earn
   it, so a row never disagrees with `src/`. Mark `done` only when the code and its tests are in that commit.
-- **Scope** (adding, dropping, reassigning or rewording a task) changes after a meeting agrees it; the meeting file
-  records why. "Needs" names the [decisions](decisions.md) a task waits on.
+- **Scope** (adding, dropping, reassigning or rewording a task) changes after Hani and Amanpreet agree, in writing or
+  at a meeting; the meeting file or the commit message records why. "Needs" names the [decisions](decisions.md) a task waits on.
 - **Chores** need no meeting and no agenda time: rewording that only applies a decision already on record (for example
   `qid` to `uid` after D23), keeping notes and links in step with the code, and fixing typos. Make them directly, in the
   commit that does the related work.
@@ -35,7 +35,7 @@ implementation competes with one that is easier to explain, we choose the one th
 - **Uniform shape for new work.** A new benchmark, variant recipe or model follows the same shape as the existing ones
   and fills in the same few methods.
 
-Recorded as D32 in [decisions](decisions.md), to ratify at the next meeting.
+Recorded as D32 in [decisions](decisions.md), to confirm with Amanpreet.
 
 ## Tasks by class
 
