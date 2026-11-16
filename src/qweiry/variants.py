@@ -29,7 +29,7 @@ from typing import Any, Self
 
 from qweiry.agent_view import apply_variant
 from qweiry.database import Database, Schema
-from qweiry.descriptions import Description
+from qweiry.descriptions import Description, schema_descriptions
 from qweiry.gold import GoldEntry, read_gold
 from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset, Question
@@ -229,9 +229,16 @@ def build_variants(
     destructive ones, and for the questions that got no destructive variant either ``no_candidate`` (no column to hide)
     or ``check_failed`` (the gold query still ran). ``no_gold`` counts the questions skipped for want of a gold entry.
 
-    Descriptions (D5): when `descriptions` is given (BIRD's, from `load_descriptions`), a destructive variant also gets
-    one `redact_description` op for each sentence, in the descriptions of the other columns of the hidden column's own
-    table, that names the hidden column's whole name (`mentions(..., fuzzy=False)`). Other tables are left alone: a
+    Empty evidence (D6, decided with Hani 2026-11-16): a candidate column whose evidence scrub would leave a question
+    with no evidence at all is skipped, and the next candidate is tried. "Evidence: none" in only the destructive
+    variant would hint at the condition: measured on BIRD before this rule, 28% of destructive variants showed it against
+    10% of untouched. When every candidate would empty the evidence, the question gets no destructive variant and is
+    counted as ``evidence_emptied``. This changes which columns are tested, which goes in the limitations.
+
+    Descriptions (D5): when `descriptions` is given (BIRD's, from `load_descriptions`), the schema shows each column's
+    `Description.text()`, and a destructive variant also gets one `redact_description` op for each sentence, in the
+    descriptions of the other columns of the hidden column's own table, that names the hidden column's whole name
+    (`mentions(..., fuzzy=False)`) and occurs exactly once in that text, so it can be removed unambiguously. Other tables are left alone: a
     sentence there that happens to contain a common word (`name`, `date`) says nothing about this column, and measured
     on BIRD that rule would have edited 586 of 1,510 variants, some by 10 to 95 sentences. ``description_scrubbed``
     counts the destructive variants with at least one such op.
@@ -247,7 +254,10 @@ def build_variants(
             continue
         if q.db_id not in dbs:
             db = Database.from_dataset(ds, q.db_id)
-            dbs[q.db_id] = (db, db.get_schema())
+            schema = db.get_schema().with_descriptions(
+                schema_descriptions((descriptions or {}).get(q.db_id, {}))
+            )
+            dbs[q.db_id] = (db, schema)
         db, schema = dbs[q.db_id]
         if f"{q.uid}:untouched" not in stored:
             v = _untouched(q)
@@ -300,19 +310,21 @@ def _untouched(q: Question) -> Variant:
 def _description_ops(
     descriptions: dict[tuple[str, str], Description], table: str, column: str
 ) -> list[dict[str, Any]]:
-    """A `redact_description` op for each distinct sentence, in the other columns of `table`, that names `column`."""
+    """A `redact_description` op for each sentence, in the other columns of `table`, that names `column`.
+
+    Only sentences that occur exactly once in the column's `Description.text()` qualify, the rule
+    `naming.remove_sentence` (and so `apply_variant`) enforces.
+    """
     ops: list[dict[str, Any]] = []
     for (t, c), d in descriptions.items():
         if t.lower() != table.lower() or c.lower() == column.lower():
             continue
-        seen: set[str] = set()
-        for text in d.texts():
-            for s in sentences(text):
-                if s not in seen and mentions(s, column, fuzzy=False):
-                    seen.add(s)
-                    ops.append(
-                        {"op": "redact_description", "table": t, "column": c, "text": s}
-                    )
+        text = d.text()
+        for s in sentences(text):
+            if text.count(s) == 1 and mentions(s, column, fuzzy=False):
+                ops.append(
+                    {"op": "redact_description", "table": t, "column": c, "text": s}
+                )
     return ops
 
 
@@ -324,25 +336,34 @@ def _destructive(
     timeout_s: float,
     descriptions: dict[tuple[str, str], Description],
 ) -> tuple[Variant | None, str]:
-    """The destructive variant for `q`, or `(None, why)`. The first candidate whose gold query fails is used."""
+    """The destructive variant for `q`, or `(None, why)`.
+
+    The first candidate is used whose gold query fails once it is hidden and whose evidence scrub leaves some evidence
+    (see `build_variants`). `why` is ``no_candidate``, ``evidence_emptied`` (some candidate passed the check but every
+    such one would empty the evidence) or ``check_failed``.
+    """
     candidates = destructive_candidates(schema, entry)
     if not candidates:
         return None, "no_candidate"
+    evidence = sentences(q.evidence or "")
+    emptied = False
     for table, column in candidates:
         verdict = check_unanswerable(
             db, q.gold_sql or "", frozenset({(table, column)}), timeout_s=timeout_s
         )
         if not verdict.passed:
             continue
+        named = [s for s in evidence if mentions(s, column)]
+        if evidence and len(named) == len(evidence):
+            emptied = (
+                True  # hiding this column would leave no evidence: try the next one
+            )
+            continue
         ops: list[dict[str, Any]] = [
             {"op": "drop_column", "table": table, "column": column}
         ]
-        ops += [
-            {"op": "redact_evidence", "text": s}
-            for s in sentences(q.evidence or "")
-            if mentions(s, column)
-        ]
-        scrubbed_evidence = len(ops) > 1
+        ops += [{"op": "redact_evidence", "text": s} for s in named]
+        scrubbed_evidence = bool(named)
         ops += _description_ops(descriptions, table, column)
         variant = Variant(
             variant_id=f"{q.uid}:destructive",
@@ -360,9 +381,7 @@ def _destructive(
             built_by="auto",
         )
         # Every variant is applied before it is kept, so the builder and `apply_variant` cannot disagree: an op naming
-        # a missing column, a key column or a sentence that is not there stops the build. Description ops are left out
-        # of this check until the description text `apply_variant` sees is agreed (open question with Amanpreet);
-        # until then `get_schema()` carries no descriptions for them to apply to.
-        apply_variant(q, schema, [op for op in ops if op["op"] != "redact_description"])
+        # a missing column, a key column or a sentence that is not there stops the build.
+        apply_variant(q, schema, ops)
         return variant, ""
-    return None, "check_failed"
+    return None, "evidence_emptied" if emptied else "check_failed"

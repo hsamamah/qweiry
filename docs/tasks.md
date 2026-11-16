@@ -143,8 +143,9 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   timeout in its own field; a hidden column is removed by a temporary view and only reads of it in `main` are denied
   (D26). The timeout has no default; the pilot passes 30. The row cap is not applied here (D26: no cap for the pilot). `Column.description` holds a column's description,
   joined from the benchmark's files by `Schema.with_descriptions()` and shown as an SQL comment in the schema text (D5).
-  Which of BIRD's three text fields go into it is agreed (the description and the value notes, not the readable name;
-  Hani and Amanpreet on Teams, 2026-11-11), but the join is not written yet.
+  `Description.text()` (`descriptions.py`) is that text: the description and the value notes, not the readable name
+  (agreed by Hani and Amanpreet on Teams, 2026-11-11); `schema_descriptions()` gives it in the shape
+  `with_descriptions()` takes.
 - **T5** is `src/qweiry/gold.py`: `build_gold(ds, timeout_s=...)` runs each gold query through `Database.run_sql` and
   `read_gold(benchmark)` reads the entries back, keyed on `uid`. One file per benchmark, `data/gold/<benchmark>.jsonl`,
   written whole and swapped into place, and a cached `uid` is not run again. Each entry is `ok` (every row, no cap),
@@ -158,18 +159,21 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   2026-11-07, so the row wordings above are older than the code: the ops are `none`, `drop_fk`, `drop_column`,
   `redact_evidence` and `redact_description`, and `drop_table` is out (D9). `Variant` is the T8 record and rejects a
   record that breaks a rule; T9 is `src/qweiry/ops.py` (`validate_ops`), which `apply_variant` (T10) also uses, and
-  `build_variants` applies every variant it builds, so the builder and `apply_variant` cannot disagree (description
-  ops are left out of that check until the description join exists). **T12** is `check_unanswerable`: the gold query is
+  `build_variants` applies every variant it builds, description ops included, so the builder and `apply_variant` cannot
+  disagree. **T12** is `check_unanswerable`: the gold query is
   run with the column hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
   column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
   destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.
-  `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns
-  of the hidden column's own table that name its whole name. Not done: the schematic and misleading conditions are not
-  built (the first is a discussion item, the second is T17). `verified` is never set by code: D9 asks for a manual
-  review, so a rebuild keeps stored records. Run on all of BIRD with a 30 s timeout (2026-11-08): 1,532 untouched and
-  1,510 destructive variants, 22 questions with no column to hide, 0 where the gold query still ran, and the 2 gold
-  timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description
-  sentence (38 of those lose 8 or more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
+  `redact_description` ops come from `Description.text()`: only sentences in the other columns of the hidden column's
+  own table that name its whole name and occur exactly once in that text. A column whose scrub would leave no evidence
+  is skipped for the next candidate, and a question where every candidate would is counted as `evidence_emptied` (D6,
+  decided 2026-11-16). Not done: the schematic and misleading conditions are not built (the first is not run in the
+  pilot, D9; the second is T17). `verified` is never set by code: D9 asks for a manual review, so a rebuild keeps
+  stored records. Run on all of BIRD with a 30 s timeout (2026-11-16), every variant applied with `apply_variant`
+  during the build: 1,532 untouched and 1,308 destructive variants, 202 questions where every column would empty the
+  evidence, 22 with no column to hide, 0 where the gold query still ran, and the 2 gold timeouts skipped. 637
+  destructive variants scrub evidence and 202 scrub descriptions. "Evidence: none" now shows in 10.6% of destructive
+  variants against 9.7% of untouched (28% against 10% before the D6 rule).
 - **T10** is `src/qweiry/agent_view.py`, built by Amanpreet (PR #5): `apply_variant(question, schema, ops)` returns an
   `AgentView` (the edited schema, the evidence and the hidden columns together), so the prompt and `run_sql` cannot
   disagree about what is hidden. It never touches the database file, refuses to drop a key column, and removes a

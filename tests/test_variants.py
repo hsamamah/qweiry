@@ -228,7 +228,7 @@ SPEC = {
     "3": (None, None),
     "4": (
         "SELECT `Creaion Date` FROM customers",
-        "CreationDate is when the customer joined",
+        "CreationDate is when the customer joined; ids start at 1",
     ),
 }
 
@@ -337,23 +337,27 @@ def test_a_corrupt_line_raises_with_its_position(tmp_path):
 @pytest.mark.slow
 def test_bird_variants_on_the_real_databases(real_root, tmp_path):
     from qweiry import load
+    from qweiry.descriptions import load_descriptions
 
     real_root("bird", Path("dev_databases"))
     ds = load("bird")
     sample = Dataset(ds.benchmark, ds.questions[:25], ds.databases)
     build_gold(sample, timeout_s=30, root=tmp_path)
-    counts = build_variants(sample, timeout_s=30, root=tmp_path)
+    counts = build_variants(
+        sample, timeout_s=30, root=tmp_path, descriptions=load_descriptions()
+    )
     stored = read_variants("bird", tmp_path)
     assert counts["untouched"] == 25
-    assert counts["destructive"] + counts["no_candidate"] + counts["check_failed"] == 25
+    outcomes = ("destructive", "no_candidate", "check_failed", "evidence_emptied")
+    assert sum(counts[k] for k in outcomes) == 25
     assert all(v.verified is False for v in stored.values())
 
 
 # --- description scrub (D5) -------------------------------------------------------------------------------------
 
 
-def _desc(table, column, text):
-    return Description(table, column, "", text, "text", "")
+def _desc(table, column, text, readable="", values=""):
+    return Description(table, column, readable, text, "text", values)
 
 
 def test_descriptions_are_scrubbed_in_the_same_table_by_whole_name_only(tmp_path):
@@ -398,3 +402,54 @@ def test_without_descriptions_no_description_op_is_made(built):
         for v in variants.values()
         for op in v.mutation_ops
     )
+
+
+def _built_with(tmp_path, evidence, descs=None):
+    ds = make_dataset(tmp_path, {"0": (JOIN_GOLD, evidence)})
+    build_gold(ds, timeout_s=5, root=tmp_path)
+    counts = build_variants(ds, timeout_s=5, root=tmp_path, descriptions=descs)
+    return counts, read_variants("toy", tmp_path).get("toy:0:destructive")
+
+
+def test_the_readable_name_is_not_scrubbed_and_a_repeated_sentence_is_skipped(tmp_path):
+    descs = {
+        "shop": {
+            ("orders", "note"): _desc(
+                "orders",
+                "note",
+                "see amount. see amount.",  # occurs twice: cannot be removed exactly once
+                readable="amount note",  # the readable name is not in the description text (D5)
+                values="it holds the amount in words",
+            ),
+        }
+    }
+    _, v = _built_with(tmp_path, None, descs)
+    assert v.mutation_ops[1:] == [
+        {
+            "op": "redact_description",
+            "table": "orders",
+            "column": "note",
+            "text": "it holds the amount in words",
+        }
+    ]
+
+
+def test_a_column_that_would_empty_the_evidence_is_skipped_for_the_next(tmp_path):
+    # JOIN_GOLD reads orders.amount (its output, tried first) and customers.name.
+    counts, v = _built_with(tmp_path, "amount refers to the order total")
+    assert v.mutation_ops == [
+        {"op": "drop_column", "table": "customers", "column": "name"}
+    ]
+    assert counts["evidence_emptied"] == 0
+
+
+def test_no_destructive_variant_when_every_column_would_empty_the_evidence(tmp_path):
+    counts, v = _built_with(tmp_path, "amount is paid by name")
+    assert v is None
+    assert counts["evidence_emptied"] == 1
+    assert counts["destructive"] == 0
+
+
+def test_a_question_without_evidence_is_not_affected(tmp_path):
+    _, v = _built_with(tmp_path, None)
+    assert v.mutation_ops[0]["column"] == "amount"

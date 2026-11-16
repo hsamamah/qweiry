@@ -15,7 +15,12 @@ from pathlib import Path
 from qweiry.bird import DATABASES_REL
 from qweiry.paths import data_dir
 
-__all__ = ["Description", "load_descriptions", "read_descriptions"]
+__all__ = [
+    "Description",
+    "load_descriptions",
+    "read_descriptions",
+    "schema_descriptions",
+]
 
 _FOLDER = "database_description"
 
@@ -31,13 +36,29 @@ class Description:
     data_format: str
     value_description: str
 
-    def texts(self) -> list[str]:
-        """The free-text fields a hidden column's name could leak through."""
-        return [
-            t
-            for t in (self.readable_name, self.description, self.value_description)
-            if t
-        ]
+    def text(self) -> str:
+        """The one description text for this column: the description, then the value notes, on separate lines (D5).
+
+        Agreed 2026-11-11 (Hani and Amanpreet): the readable name is left out, because in 111 of BIRD's 798 columns it
+        repeats the description word for word, so a sentence would occur twice and could not be removed exactly once.
+        The schema text (`Schema.with_descriptions`) and the description scrub (`variants`) both use this, so the
+        sentence a variant removes is always one the model would have seen.
+        """
+        return "\n".join(t for t in (self.description, self.value_description) if t)
+
+
+def schema_descriptions(
+    descriptions: dict[tuple[str, str], Description],
+) -> dict[str, dict[str, str]]:
+    """One database's descriptions as `{table: {column: text}}`, the shape `Schema.with_descriptions` takes.
+
+    Columns whose text is empty are left out, so they show no comment.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for (table, column), d in descriptions.items():
+        if d.text():
+            out.setdefault(table, {})[column] = d.text()
+    return out
 
 
 def _decode(raw: bytes) -> str:

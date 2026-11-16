@@ -4,7 +4,11 @@ import sqlite3
 
 import pytest
 
-from qweiry.descriptions import load_descriptions, read_descriptions
+from qweiry.descriptions import (
+    load_descriptions,
+    read_descriptions,
+    schema_descriptions,
+)
 
 HEADER = "original_column_name,column_name,column_description,data_format,value_description\n"
 
@@ -49,12 +53,20 @@ def test_a_database_without_the_folder_is_empty(tmp_path):
     assert read_descriptions(tmp_path) == {}
 
 
-def test_texts_lists_only_the_non_empty_free_text_fields(tmp_path):
-    raw = (HEADER + "A,Readable,,text,big\n").encode()
-    assert read_descriptions(_db(tmp_path, {"t.csv": raw}))["t", "A"].texts() == [
-        "Readable",
-        "big",
-    ]
+def test_text_is_the_description_then_the_value_notes_without_the_readable_name(
+    tmp_path,
+):
+    raw = (HEADER + "A,Readable,desc,text,big\nB,Readable,,text,\n").encode()
+    d = read_descriptions(_db(tmp_path, {"t.csv": raw}))
+    assert d["t", "A"].text() == "desc\nbig"
+    assert d["t", "B"].text() == ""
+
+
+def test_schema_descriptions_leaves_out_empty_texts(tmp_path):
+    raw = (HEADER + "A,a,desc,text,\nB,b,,text,\n").encode()
+    assert schema_descriptions(read_descriptions(_db(tmp_path, {"t.csv": raw}))) == {
+        "t": {"A": "desc"}
+    }
 
 
 @pytest.mark.slow
