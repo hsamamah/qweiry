@@ -1,0 +1,163 @@
+"""Offline tests for `qweiry.pilot` and the hand-built-variant helpers in `qweiry.variants`. Each test builds a tiny
+`.sqlite` file in `tmp_path`."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from qweiry.database import Database
+from qweiry.gold import build_gold
+from qweiry.models import Dataset, Question
+from qweiry.pilot import (
+    _overlap_line,
+    make_misleading,
+    misleading_candidates,
+    pilot_sample,
+    review_sheet_path,
+    write_review_sheet,
+)
+from qweiry.variants import add_variants, build_variants, mark_verified, read_variants
+
+DDL = """
+CREATE TABLE shops (id INTEGER PRIMARY KEY, city TEXT, rating REAL);
+INSERT INTO shops VALUES (1, 'Oslo', 4.5), (2, 'Lima', 3.0);
+CREATE TABLE towns (id INTEGER PRIMARY KEY, name TEXT);
+INSERT INTO towns VALUES (1, 'Oslo'), (2, 'Lima');
+"""
+GOLD = "SELECT rating FROM shops WHERE city = 'Oslo'"
+EVIDENCE = "good means rating > 4; rating is out of 5; city is where it is"
+
+
+def question(n, db="a", evidence=EVIDENCE) -> Question:
+    return Question(
+        benchmark="toy",
+        uid=f"toy:{n}",
+        native_id=n,
+        db_id=db,
+        question="?",
+        gold_sql=GOLD,
+        evidence=evidence,
+    )
+
+
+def make_dataset(tmp_path: Path, questions: list[Question]) -> Dataset:
+    dbs = {}
+    for db in {q.db_id for q in questions}:
+        path = tmp_path / f"{db}.sqlite"
+        if not path.exists():
+            con = sqlite3.connect(path)
+            con.executescript(DDL)
+            con.commit()
+            con.close()
+        dbs[db] = path
+    return Dataset("toy", questions, dbs)
+
+
+@pytest.fixture
+def built(tmp_path):
+    ds = make_dataset(
+        tmp_path,
+        [question(0, "a"), question(1, "a"), question(2, "b"), question(3, "b", "x")],
+    )
+    build_gold(ds, timeout_s=5, root=tmp_path)
+    build_variants(ds, timeout_s=5, root=tmp_path)
+    return ds, read_variants("toy", tmp_path)
+
+
+# --- misleading candidates ---------------------------------------------------------------------------------------
+
+
+def test_candidates_are_defining_sentences():
+    assert misleading_candidates(question(0)) == ["good means rating > 4"]
+    q = question(0, evidence="rate = a / b; male refers to SEX = 'M'; it is old")
+    assert misleading_candidates(q) == ["rate = a / b", "male refers to SEX = 'M'"]
+
+
+def test_no_candidate_when_removing_it_would_leave_no_evidence():
+    assert misleading_candidates(question(0, evidence="rate = a / b")) == []
+    assert misleading_candidates(question(0, evidence=None)) == []
+
+
+def test_a_repeated_sentence_is_not_a_candidate():
+    q = question(0, evidence="x = 1. x = 1. y is 2")
+    assert misleading_candidates(q) == []
+
+
+def test_make_misleading_builds_a_hand_built_record(tmp_path):
+    ds = make_dataset(tmp_path, [question(0)])
+    schema = Database.from_dataset(ds, "a").get_schema()
+    v = make_misleading(
+        question(0), schema, "good means rating > 4", "the obvious guess"
+    )
+    assert v.variant_id == "toy:0:misleading"
+    assert v.mutation_ops == [
+        {"op": "redact_evidence", "text": "good means rating > 4"}
+    ]
+    assert (v.built_by, v.evidence_scrubbed, v.verified) == ("hani", True, False)
+    with pytest.raises(ValueError):
+        make_misleading(question(0), schema, "not in the evidence", "x")
+
+
+# --- the sample --------------------------------------------------------------------------------------------------
+
+
+def test_the_sample_is_spread_over_databases_and_repeatable(built):
+    ds, variants = built
+    sample = pilot_sample(ds, variants, n=2, seed=1)
+    assert len(sample) == 2
+    assert {s.split(":")[1] in {"0", "1"} for s in sample} == {
+        True,
+        False,
+    }  # one from a, one from b
+    assert sample == pilot_sample(ds, variants, n=2, seed=1)
+
+
+def test_the_sample_needs_a_destructive_variant_and_a_misleading_candidate(built):
+    ds, variants = built
+    assert "toy:3" not in pilot_sample(
+        ds, variants, n=10
+    )  # its evidence has no candidate
+    assert len(pilot_sample(ds, variants, n=10)) == 3  # stops when nothing is left
+
+
+# --- the sheet and the hand-built records ------------------------------------------------------------------------
+
+
+def test_the_review_sheet_lists_each_question(built, tmp_path):
+    ds, variants = built
+    path = write_review_sheet(ds, variants, ["toy:0", "toy:2"], root=tmp_path)
+    assert path == review_sheet_path("toy", tmp_path)
+    text = path.read_text(encoding="utf-8")
+    assert "`toy:0`" in text and "`toy:2`" in text
+    assert '1. "good means rating > 4"' in text
+    # The hidden column is shops.rating (the gold query's output), which holds numbers.
+    assert "not checked" in text
+
+
+def test_the_overlap_hint_finds_a_text_copy_of_the_hidden_column(built):
+    ds, _ = built
+    line = _overlap_line(ds.databases["a"], "shops", "city")
+    assert "`towns.name` 100%" in line and "few values" in line
+
+
+def test_add_and_verify_hand_built_variants(built, tmp_path):
+    ds, _ = built
+    schema = Database.from_dataset(ds, "a").get_schema()
+    add_variants(
+        ds,
+        [make_misleading(question(0), schema, "good means rating > 4", "r")],
+        tmp_path,
+    )
+    mark_verified(ds, ["toy:0:misleading", "toy:0:destructive"], tmp_path)
+    stored = read_variants("toy", tmp_path)
+    assert stored["toy:0:misleading"].verified and stored["toy:0:destructive"].verified
+    assert not stored["toy:1:destructive"].verified
+    ids = list(stored)
+    assert (
+        ids.index("toy:0:destructive")
+        < ids.index("toy:0:misleading")
+        < ids.index("toy:1:untouched")
+    )
+    with pytest.raises(KeyError):
+        mark_verified(ds, ["toy:9:destructive"], tmp_path)

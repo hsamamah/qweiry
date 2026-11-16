@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Self
 
@@ -42,11 +42,14 @@ __all__ = [
     "CONDITIONS",
     "Check",
     "Variant",
+    "add_variants",
     "build_variants",
     "check_unanswerable",
     "destructive_candidates",
+    "mark_verified",
     "read_variants",
     "variants_path",
+    "write_variants",
 ]
 
 CONDITIONS = ("untouched", "schematic", "destructive", "misleading")
@@ -212,6 +215,52 @@ def read_variants(benchmark: str, root: Path | str | None = None) -> dict[str, V
     return out
 
 
+def write_variants(
+    ds: Dataset, variants: dict[str, Variant], root: Path | str | None = None
+) -> list[Variant]:
+    """Write every variant to the benchmark's file, whole, and return them in file order.
+
+    The file is in question order, and a question's variants in the order of `CONDITIONS`.
+    """
+    order = {
+        f"{q.uid}:{c}": (i, j)
+        for i, q in enumerate(ds.questions)
+        for j, c in enumerate(CONDITIONS)
+    }
+    ordered = sorted(
+        variants.values(),
+        key=lambda v: order.get(v.variant_id, (len(ds.questions), 0)),
+    )
+    write_jsonl(variants_path(ds.benchmark, root), (v.to_dict() for v in ordered))
+    return ordered
+
+
+def add_variants(
+    ds: Dataset, new: list[Variant], root: Path | str | None = None
+) -> None:
+    """Store hand-built variants (misleading, T17) beside the generated ones.
+
+    A new record replaces a stored one with the same `variant_id`, so a hand-built variant can be corrected.
+    """
+    stored = read_variants(ds.benchmark, root)
+    for v in new:
+        stored[v.variant_id] = v
+    write_variants(ds, stored, root)
+
+
+def mark_verified(
+    ds: Dataset, variant_ids: list[str], root: Path | str | None = None
+) -> None:
+    """Set `verified` on these variants, after a person has reviewed them (D9, D10). An unknown id raises."""
+    stored = read_variants(ds.benchmark, root)
+    missing = [i for i in variant_ids if i not in stored]
+    if missing:
+        raise KeyError(f"no stored variant {missing}")
+    for i in variant_ids:
+        stored[i] = replace(stored[i], verified=True)
+    write_variants(ds, stored, root)
+
+
 def build_variants(
     ds: Dataset,
     *,
@@ -270,16 +319,7 @@ def build_variants(
                 skipped[why] += 1
             else:
                 stored[v.variant_id] = v
-    # Keep the file in question order, each question's untouched before its destructive.
-    order = {
-        f"{q.uid}:{c}": (i, j)
-        for i, q in enumerate(ds.questions)
-        for j, c in enumerate(CONDITIONS)
-    }
-    ordered = sorted(
-        stored.values(), key=lambda v: order.get(v.variant_id, (len(ds.questions), 0))
-    )
-    write_jsonl(variants_path(ds.benchmark, root), (v.to_dict() for v in ordered))
+    ordered = write_variants(ds, stored, root)
     counts = Counter(v.condition for v in ordered)
     counts["evidence_scrubbed"] = sum(
         v.evidence_scrubbed for v in ordered if v.condition == "destructive"

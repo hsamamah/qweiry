@@ -76,7 +76,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 | T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | done |
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | in progress |
 | T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | done |
-| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |
+| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | in progress |
 
 ### `ModelClient`, `PromptTemplate` and `AgentSetting`
 
@@ -174,6 +174,14 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   evidence, 22 with no column to hide, 0 where the gold query still ran, and the 2 gold timeouts skipped. 637
   destructive variants scrub evidence and 202 scrub descriptions. "Evidence: none" now shows in 10.6% of destructive
   variants against 9.7% of untouched (28% against 10% before the D6 rule).
+- **T17** is `in progress`: `src/qweiry/pilot.py` lists the evidence sentences a misleading variant could remove
+  (`misleading_candidates`: a sentence that defines something, occurs once, and is not the only one, so no variant
+  shows "Evidence: none"), and `make_misleading` builds the record, `built_by="hani"`. Hani picks one sentence per
+  pilot question; none are built yet. The recipe is D10's (remove the evidence that defines a metric or a value); the
+  row's wording ("a wrong join path") predates it. `pilot_sample` picks the 20 pilot questions (a seeded round-robin
+  over the databases, among questions with a destructive variant and a misleading candidate: 798 of 1,308 on BIRD),
+  `write_review_sheet` writes the review sheet under `data/`, and `add_variants` / `mark_verified` (`variants.py`)
+  store the hand-built records and the review's verdicts.
 - **T10** is `src/qweiry/agent_view.py`, built by Amanpreet (PR #5): `apply_variant(question, schema, ops)` returns an
   `AgentView` (the edited schema, the evidence and the hidden columns together), so the prompt and `run_sql` cannot
   disagree about what is hidden. It never touches the database file, refuses to drop a key column, and removes a
