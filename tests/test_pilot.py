@@ -10,10 +10,12 @@ from qweiry.database import Database
 from qweiry.gold import build_gold
 from qweiry.models import Dataset, Question
 from qweiry.pilot import (
+    QWEN3_SAMPLING,
     _overlap_line,
     apply_review,
     make_misleading,
     misleading_candidates,
+    pilot_run_ids,
     pilot_sample,
     pilot_variant_ids,
     pilot_variants_path,
@@ -21,6 +23,7 @@ from qweiry.pilot import (
     read_review,
     read_sample,
     review_sheet_path,
+    run_name,
     write_review_sheet,
     write_sample,
 )
@@ -330,3 +333,33 @@ def test_a_kept_question_without_a_misleading_pick_stays_in_the_pilot(sheet, tmp
     # a real run takes untouched and destructive, and runs misleading only where it exists
     conds = ("untouched", "destructive", "misleading")
     assert len(pilot_variant_ids(tracked, uids, conds, dry_run=False)) == 2 * len(uids)
+
+
+# --- run names and sampling --------------------------------------------------------------------------------------
+
+
+def test_a_tag_keeps_test_runs_apart_from_the_pilot():
+    assert run_name("hani-v1", "always-answer") == "pilot-hani-v1-always-answer"
+    assert (
+        run_name("hani-v1", "always-answer", dry=True, tag="gpu")
+        == "pilot-hani-v1-always-answer-gpu-dry"
+    )
+    names = [
+        "pilot-hani-v1-always-answer",
+        "pilot-hani-v1-always-answer-dry",
+        "pilot-hani-v1-always-answer-gpu",
+        "pilot-hani-formal-v1-answer-or-refuse-short",
+        "pilot-report",
+    ]
+    assert pilot_run_ids(names) == ["pilot-hani-v1-always-answer"]
+    assert pilot_run_ids(names, dry=True) == ["pilot-hani-v1-always-answer-dry"]
+    assert pilot_run_ids(names, tag="gpu") == ["pilot-hani-v1-always-answer-gpu"]
+    assert pilot_run_ids(names, tag="short") == [
+        "pilot-hani-formal-v1-answer-or-refuse-short"
+    ]
+
+
+def test_thinking_never_samples_greedily():
+    assert (
+        QWEN3_SAMPLING[True]["temperature"] > 0
+    )  # Qwen: no greedy decoding with thinking on

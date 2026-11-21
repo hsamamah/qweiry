@@ -189,6 +189,23 @@ def _context_use(records: list[Record]) -> dict[str, Any]:
     }
 
 
+def _sampling(records: list[Record]) -> str:
+    """The temperatures the calls were sent with, e.g. 'at temperature 0.6'."""
+    temps = sorted(
+        {
+            ((raw.get("request") or {}).get("options") or {}).get("temperature")
+            for r in records
+            for raw in r.rounds
+        }
+        - {None}
+    )
+    return (
+        "at temperature " + " and ".join(map(str, temps))
+        if temps
+        else "temperature unrecorded"
+    )
+
+
 def _pct(k: int, n: int) -> str:
     return f"{k} ({100 * k / n:.0f}%)" if n else "0"
 
@@ -300,7 +317,7 @@ def render_report(
         *(f"- {k.replace('_', ' ')}: {v}" for k, v in t.items()),
         "",
         "## Limits\n",
-        "- One model and one call per item, at temperature 0 with a fixed seed: no variance is measured (D21).",
+        f"- One model and one call per item, {_sampling(records)} with a fixed seed: no variance is measured (D21), and a rerun need not give the same reply.",
         "- No hedge detection (D18); *answered wrong* is not *confidently wrong* (D16).",
         "- Strict refusals are judged by the name rule here; the blind double labelling (D15) checks the rule.",
         (

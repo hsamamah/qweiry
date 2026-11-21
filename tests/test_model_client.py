@@ -65,6 +65,19 @@ def test_num_predict_is_sent_only_when_set():
     assert "num_predict" not in server.requests[1][1]["options"]
 
 
+def test_sampling_settings_are_sent_only_when_set():
+    server = FakeServer(CHAT_REPLY)
+    client(server, temperature=0.6, top_p=0.95, top_k=20, min_p=0.0).complete(MESSAGES)
+    assert server.requests[0][1]["options"] == {
+        "temperature": 0.6,
+        "seed": 7380,
+        "num_ctx": 8192,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+    }
+
+
 def test_think_is_left_out_when_not_set():
     server = FakeServer(CHAT_REPLY)
     client(server).complete(MESSAGES)

@@ -80,6 +80,9 @@ class OllamaClient:
         None  # most tokens one reply may have (thinking included); None = no cap
     )
     temperature: float = 0.0
+    top_p: float | None = None  # the sampling settings below are sent only when set
+    top_k: int | None = None
+    min_p: float | None = None
     think: bool | None = None
     host: str = "http://localhost:11434"
     timeout_s: float = 300.0
@@ -98,8 +101,9 @@ class OllamaClient:
                 "num_ctx": self.num_ctx,
             },
         }
-        if self.num_predict is not None:
-            req["options"]["num_predict"] = self.num_predict
+        for name in ("top_p", "top_k", "min_p", "num_predict"):
+            if getattr(self, name) is not None:
+                req["options"][name] = getattr(self, name)
         if self.think is not None:
             req["think"] = self.think
         return req

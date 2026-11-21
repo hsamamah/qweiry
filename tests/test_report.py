@@ -155,6 +155,14 @@ def test_the_report_renders_every_section():
     assert (
         "1 of 8 (12.5%)" in text and "above it" in text
     )  # 12.5% > the 10% threshold (D29)
+    assert "temperature unrecorded" in text
+
+
+def test_the_limits_line_names_the_temperature_sent():
+    sampled = answer(0) | {"request": {"options": {"temperature": 0.6}}}
+    records = [rec("toy:0", "untouched", "always-answer", [sampled])]
+    text = render_report(["r"], records, [judge(r, DIGESTS, VARIANTS) for r in records])
+    assert "at temperature 0.6 with a fixed seed" in text
 
 
 def test_label_sheets_are_blind_and_read_back(tmp_path):

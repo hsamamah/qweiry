@@ -534,6 +534,36 @@ def pilot_variant_ids(
     return ids
 
 
+# Qwen's recommended sampling for qwen3 (model card, checked 2026-11-21): with thinking on, "DO NOT use greedy
+# decoding, as it can lead to performance degradation and endless repetitions". The dry run at temperature 0 had a reply
+# that thought for about 12,000 tokens. Keyed by whether thinking is on.
+QWEN3_SAMPLING = {
+    True: {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
+    False: {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0},
+}
+
+
+def run_name(
+    phrasing: str, setting: str, *, dry: bool = False, tag: str | None = None
+) -> str:
+    """`pilot-<phrasing>-<setting>[-<tag>][-dry]`: a tag keeps a test run (`short`, `gpu`) apart from the pilot."""
+    return (
+        f"pilot-{phrasing}-{setting}"
+        + (f"-{tag}" if tag else "")
+        + ("-dry" if dry else "")
+    )
+
+
+def pilot_run_ids(
+    names: list[str], *, dry: bool = False, tag: str | None = None
+) -> list[str]:
+    """The run ids among `names` (results file stems) that belong to one set: dry or not, and this tag or none."""
+    wanted = {
+        run_name(p, s, dry=dry, tag=tag) for p in PHRASINGS for s in ALLOWED_ACTIONS
+    }
+    return sorted(n for n in names if n in wanted)
+
+
 def main(argv: list[str] | None = None) -> None:
     """`python -m qweiry.pilot run --setting answer-or-refuse` runs the pilot for one phrasing in one setting;
     `python -m qweiry.pilot review [sheet]` applies a filled review sheet."""
@@ -580,7 +610,11 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument(
         "--dry-run", action="store_true", help="allow unverified or missing variants"
     )
-    r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
+    r.add_argument(
+        "--tag",
+        help="name a test run, e.g. short or gpu: pilot-<phrasing>-<setting>-<tag>",
+    )
+    r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-<tag>][-dry]")
     for name, text in (
         ("report", "score the pilot runs and write results/pilot-report.md"),
         ("labels", "write the blind refusal-labelling sheets (D15)"),
@@ -592,6 +626,7 @@ def main(argv: list[str] | None = None) -> None:
         c.add_argument(
             "--dry", action="store_true", help="use the dry runs (pilot-*-dry)"
         )
+        c.add_argument("--tag", help="use the runs made with this --tag")
     sub.add_parser("agreement", help="compare the two filled labelling sheets (D15)")
     v = sub.add_parser("review", help="apply a filled review sheet")
     v.add_argument(
@@ -643,6 +678,7 @@ def main(argv: list[str] | None = None) -> None:
         num_ctx=args.num_ctx,
         num_predict=args.num_predict,
         timeout_s=1800,
+        **QWEN3_SAMPLING[not args.no_think],
     )
     settings = sorted(ALLOWED_ACTIONS) if args.setting == "all" else [args.setting]
     phrasings = sorted(PHRASINGS) if args.phrasing == "all" else [args.phrasing]
@@ -653,8 +689,8 @@ def main(argv: list[str] | None = None) -> None:
     start = time.monotonic()
     for phrasing in phrasings:
         for setting in settings:
-            run_id = args.run_id or f"pilot-{phrasing}-{setting}" + (
-                "-dry" if args.dry_run else ""
+            run_id = args.run_id or run_name(
+                phrasing, setting, dry=args.dry_run, tag=args.tag
             )
             template = PromptTemplate(PHRASINGS[phrasing], setting, args.max_rounds)
             t = time.monotonic()
@@ -706,10 +742,8 @@ def _report_commands(args, ds: Dataset) -> None:
             )
         return
 
-    run_ids = args.run_ids or sorted(
-        p.stem
-        for p in out_dir.glob("pilot-*.jsonl")
-        if p.stem.endswith("-dry") == args.dry
+    run_ids = args.run_ids or pilot_run_ids(
+        [p.stem for p in out_dir.glob("pilot-*.jsonl")], dry=args.dry, tag=args.tag
     )
     if not run_ids:
         raise SystemExit(f"no pilot runs in {out_dir}")
@@ -722,7 +756,12 @@ def _report_commands(args, ds: Dataset) -> None:
         return
     digests = gold_digests(read_gold("bird"))
     judgements = [judge(r, digests, variants) for r in records]
-    path = out_dir / ("pilot-report-dry.md" if args.dry else "pilot-report.md")
+    path = out_dir / (
+        "pilot-report"
+        + (f"-{args.tag}" if args.tag else "")
+        + ("-dry" if args.dry else "")
+        + ".md"
+    )
     path.write_text(render_report(run_ids, records, judgements), encoding="utf-8")
     print(f"{len(records)} item(s) from {len(run_ids)} run(s); report: {path}")
 

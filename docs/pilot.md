@@ -2,7 +2,8 @@
 
 The pilot is 20 BIRD questions, each run as an untouched and a destructive variant, plus a misleading variant where
 the review found a sentence that misleads, in the three agent settings (always answer, answer or refuse, answer, refuse or clarify). It runs on qwen3:8b through a local Ollama with
-thinking on, one call per item at temperature 0 with seed 7380, up to 3 replies per item, a 16,384-token context
+thinking on, one call per item with seed 7380 and Qwen's recommended sampling (temperature 0.6, top-p 0.95, top-k 20,
+min-p 0: Qwen warns that greedy decoding loops in thinking mode), up to 3 replies per item, a 16,384-token context
 (the largest prompt is about 4,500 tokens; the report shows the most any call used) and at most 8,192 tokens per reply
 (a reply that loops ends as `length`; the report counts those and any retried call). Decisions: D4, D8, D21,
 D30 in [decisions](decisions.md).
@@ -73,11 +74,34 @@ anything was replaced it writes `data/variants/bird-pilot-review-2.md`: review t
 
 When the review is done, commit and push `pilot/bird/` so the other machine runs the same variants.
 
-## 3. Run the pilot
+## 3. Test, then run the pilot
 
-Dry run first, on any machine, before or after the review (untouched and destructive only, 2 questions):
+Two tests come before the pilot. Each has its own `--tag`, so its results never mix with the pilot's or each other's;
+`report --tag <tag>` writes `results/pilot-report-<tag>.md` for it.
 
-`uv run python -m qweiry.pilot run --setting all --dry-run --limit 2`
+**Short test (Hani, CPU, about 1 hour).** One question, `bird:1473`, the only one with all three variants, in every
+setting and both phrasings: 18 items. It checks the harness end to end and gives the time per call.
+
+```
+uv run python -m qweiry.pilot run --setting all --phrasing all --only bird:1473 --tag short
+uv run python -m qweiry.pilot report --tag short
+```
+
+**Long test (Amanpreet, GPU).** The whole pilot, all 20 questions, every setting and both phrasings: 246 items. It
+gives the real time on the GPU, shows how often a reply hits the 8,192-token cap, and is a full rehearsal of the
+pilot. Before starting, run `ollama ps` while the model is loaded and note how much is on the GPU (qwen3:8b with a
+16k context is about 7.4 GB, more than a 6 GB card holds, so part of it runs on the CPU).
+
+```
+uv run python -m qweiry.pilot run --setting all --phrasing all --tag gpu
+uv run python -m qweiry.pilot report --tag gpu
+```
+
+Send back `results/pilot-*-gpu.jsonl`, `results/pilot-report-gpu.md` and the `ollama ps` line. If it stops, run the
+same command again: it carries on where it stopped.
+
+On a laptop, close the browser and other large programs first: in the 2026-11-21 dry run the system ran out of memory
+and killed Ollama once (the client retried, and the report counts retried calls).
 
 The real run, once the review is applied and pushed:
 
@@ -89,11 +113,11 @@ The real run, once the review is applied and pushed:
   it stops, run the same command again: it skips what is written.
 - Two phrasings exist, `hani-v1` (the default) and `hani-formal-v1` (D12). `--phrasing all` runs both; anyone can
   add another to `PHRASINGS` in `src/qweiry/pilot.py`.
-- On a second machine, give the runs their own names so the two sets never mix: `--run-id` works for one setting at a
-  time, for example `--setting always-answer --run-id pilot-hani-v1-always-answer-gpu`.
+- On a second machine, add `--tag <machine>` so the two sets never mix.
 
-Timing: on a CPU (2026-11-21 dry run) one call took about 2.3 minutes and an item about 1.2 calls, so one phrasing
-(41 variants x 3 settings = 123 items) is about 6 hours and both phrasings about 12. A GPU should be much faster; check with the dry run.
+Timing: in the 2026-11-21 CPU dry run (temperature 0, one question) a call took about 3.8 minutes with `hani-v1` and
+2.3 with `hani-formal-v1`, and an item about 1.1 calls: about 15 hours for both phrasings. The short test measures it
+again with the new sampling; the long test measures the GPU.
 
 ## 4. Read the results
 
