@@ -560,6 +560,17 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--max-rounds", type=int, default=3)  # D8
     r.add_argument("--limit", type=int, help="run only the first N questions")
     r.add_argument(
+        "--only",
+        help="run only these question ids, comma-separated (e.g. bird:1473,bird:1040)",
+    )
+    r.add_argument(
+        "--num-ctx",
+        type=int,
+        default=16384,
+        help="Ollama context length; the largest pilot prompt is about 4,500 tokens, and thinking plus 3 rounds "
+        "needs room on top (measured 2026-11-21)",
+    )
+    r.add_argument(
         "--dry-run", action="store_true", help="allow unverified or missing variants"
     )
     r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
@@ -607,12 +618,23 @@ def main(argv: list[str] | None = None) -> None:
     from qweiry.runner import RunSettings, run
 
     variants = read_pilot_variants("bird")
-    uids = read_sample("bird")["uids"][: args.limit]
+    uids = read_sample("bird")["uids"]
+    if args.only:
+        wanted = args.only.split(",")
+        unknown = [u for u in wanted if u not in uids]
+        if unknown:
+            parser.error(f"not pilot questions: {unknown}")
+        uids = [u for u in uids if u in wanted]
+    uids = uids[: args.limit]
     ids = pilot_variant_ids(
         variants, uids, tuple(args.conditions.split(",")), dry_run=args.dry_run
     )
     client = OllamaClient(
-        model=args.model, seed=args.seed, think=not args.no_think, timeout_s=1800
+        model=args.model,
+        seed=args.seed,
+        think=not args.no_think,
+        num_ctx=args.num_ctx,
+        timeout_s=1800,
     )
     settings = sorted(ALLOWED_ACTIONS) if args.setting == "all" else [args.setting]
     phrasings = sorted(PHRASINGS) if args.phrasing == "all" else [args.phrasing]

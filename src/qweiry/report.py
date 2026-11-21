@@ -161,6 +161,28 @@ def timing(records: list[Record]) -> dict[str, Any]:
         "mean_output_tokens": round(statistics.mean(out_tokens))
         if out_tokens
         else None,
+        **_context_use(records),
+    }
+
+
+def _context_use(records: list[Record]) -> dict[str, Any]:
+    """The most context any call used (prompt plus reply tokens) against the context length it was sent, and how many
+    replies did not end normally. Ollama shortens the conversation without an error when it runs out of context, so
+    this is the place a truncated run shows up."""
+    used, limit, not_stopped = 0, None, 0
+    for r in records:
+        for raw in r.rounds:
+            usage = raw.get("usage") or {}
+            total = (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
+            if total > used:
+                used = total
+                limit = ((raw.get("request") or {}).get("options") or {}).get("num_ctx")
+            if raw.get("stop_reason") not in (None, "stop"):
+                not_stopped += 1
+    share = f" ({100 * used / limit:.0f}% of num_ctx {limit})" if limit else ""
+    return {
+        "largest_context_used": f"{used} tokens{share}",
+        "replies_not_ending_in_stop": not_stopped,
     }
 
 

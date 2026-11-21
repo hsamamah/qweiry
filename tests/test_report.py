@@ -188,3 +188,14 @@ def test_agreement_and_kappa():
         agreement({1: True}, {1: True})["kappa"] is None
     )  # undefined when both say yes to everything
     assert agreement({}, {1: True})["n"] == 0
+
+
+def test_timing_shows_the_largest_context_used_and_cut_replies():
+    long = answer(0) | {
+        "usage": {"input_tokens": 4000, "output_tokens": 2000},
+        "request": {"options": {"num_ctx": 16384}},
+        "stop_reason": "length",
+    }
+    t = timing([rec("toy:0", "untouched", "always-answer", [long])])
+    assert t["largest_context_used"] == "6000 tokens (37% of num_ctx 16384)"
+    assert t["replies_not_ending_in_stop"] == 1
