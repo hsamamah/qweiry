@@ -91,11 +91,11 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 ### `Runner`
 
-*proposed.* The loop over questions and variants. It builds each prompt, calls the model and hands the result to the log.
+*built: `runner.py`.* The loop over questions and variants. It builds each prompt, calls the model and hands the result to the log.
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | not started |
+| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | in progress |
 | T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
 
 ### `ResultsLog`
@@ -206,8 +206,15 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   against the record fields agreed in D7; the runner (T13) does not exist yet, so `read_round` is the one place that
   knows a round's keys. Not done: hedges (D18), so "answered wrong" (D16 for the pilot) leaves out D16's "no hedge"; refusal rate by
   question type; whether strict refusals are judged by the rule or by hand (D15).
+- **T13** is `in progress`: `src/qweiry/runner.py`, built by Hani after Amanpreet handed it over (2026-11-19).
+  `run_item` is the loop of D8: `apply_variant`, the prompt, the model, `validate`, then `run_sql` with the hidden
+  columns; an error goes back word for word and an empty result as "no rows", up to `max_rounds`; a format violation,
+  an `abstain` or an `ask` ends the item. `run` writes one record per item through `ResultsWriter`, skips items already
+  written (T14), leaves `outcome` None, and stores in `meta` every message sent, the settings, the model and server
+  details and the git commit (D7). One run is one phrasing in one setting. Tested end to end with `FakeClient`,
+  including scoring the records it writes. Not done: a real-model dry run, and the command that runs the pilot.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
-  already written. Nothing calls them from a runner until T13 exists.
+  already written; `runner.run` uses `completed_keys` to resume.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
   `open`, so the record shape may change.
 - **Prototyped outside `src/`** (so still `not started`): T13 (a runner loop) exists only as exploratory notebook

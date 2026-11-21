@@ -83,7 +83,9 @@ class Record:
     variant: str  # "untouched" | "schematic" | "destructive"
     prompt_version: str
     model: str
-    outcome: str
+    # Kept for notebooks 02 and 06, which read it when re-rendering. The runner leaves it None: categories are derived at
+    # scoring, never at logging (D7, agreed 2026-11-11).
+    outcome: str | None = None
     rounds: list[dict[str, Any]] = field(default_factory=list)
     attempt: int = 1
     created_at: str = field(default_factory=_now)
