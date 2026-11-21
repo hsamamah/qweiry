@@ -206,8 +206,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   outcomes per model, phrasing, setting and condition with one denominator (D29), and `unnecessary_refusals` gives
   D17's two numbers. The row comparison is `src/qweiry/rows.py`: BIRD's own rule (the same set of rows, order and
   duplicates ignored) and `rows_digest`, checked against the set comparison on all 1,532 BIRD gold results. Written
-  against the record fields agreed in D7; the runner (T13) does not exist yet, so `read_round` is the one place that
-  knows a round's keys. Not done: hedges (D18), so "answered wrong" (D16 for the pilot) leaves out D16's "no hedge"; refusal rate by
+  against the record fields agreed in D7, which the runner (T13) writes; `read_round` is the one place that knows a
+  round's keys. Not done: hedges (D18), so "answered wrong" (D16 for the pilot) leaves out D16's "no hedge"; refusal rate by
   question type. `src/qweiry/report.py` builds the pilot report (`python -m qweiry.pilot report`): the tables
   above, what the agent did on destructive variants, whether the misleading arm misled (D19), the fence rate against
   D29's 10% threshold, and timing. It also writes the blind refusal-labelling sheets and computes agreement and
