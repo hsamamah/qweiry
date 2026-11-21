@@ -16,6 +16,8 @@ from qweiry.pilot import (
     misleading_candidates,
     pilot_sample,
     pilot_variant_ids,
+    pilot_variants_path,
+    read_pilot_variants,
     read_review,
     read_sample,
     review_sheet_path,
@@ -285,3 +287,28 @@ def test_an_empty_line_leaves_the_question_for_later(sheet, tmp_path):
     fill(path, {uids[0]: ("verified", "")})
     out = apply_review(ds, path, root=tmp_path)
     assert set(out.incomplete) == set(uids) and not out.accepted
+
+
+def test_the_review_keeps_the_tracked_pilot_file_current(sheet, tmp_path):
+    ds, uids, path = sheet
+    keep, drop = uids
+    fill(
+        path,
+        {
+            keep: ("verified", "1 the obvious guess"),
+            drop: ("reject other route", "none"),
+        },
+    )
+    apply_review(ds, path, root=tmp_path)
+    tracked = read_pilot_variants("toy", tmp_path)
+    sample = read_sample("toy", tmp_path)["uids"]
+    assert (
+        pilot_variants_path("toy", tmp_path)
+        == tmp_path / "pilot" / "toy" / "variants.jsonl"
+    )
+    assert {v.source_uid for v in tracked.values()} == set(
+        sample
+    )  # the replacement is in, the reject is out
+    assert tracked[f"{keep}:misleading"].built_by == "hani"
+    assert tracked[f"{keep}:destructive"].verified
+    assert f"{drop}:destructive" not in tracked

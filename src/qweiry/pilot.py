@@ -28,10 +28,13 @@ from pathlib import Path
 from qweiry.agent_view import apply_variant
 from qweiry.database import Database, Schema, quote_ident
 from qweiry.descriptions import Description
+from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset, Question
 from qweiry.naming import sentences
+from qweiry.paths import find_repo_root
 from qweiry.prompt import ALLOWED_ACTIONS, HANI_V1, PromptTemplate
 from qweiry.variants import (
+    CONDITIONS,
     Variant,
     add_variants,
     mark_verified,
@@ -44,11 +47,15 @@ __all__ = [
     "Review",
     "ReviewOutcome",
     "apply_review",
+    "export_pilot",
     "main",
     "make_misleading",
     "misleading_candidates",
+    "pilot_dir",
     "pilot_sample",
     "pilot_variant_ids",
+    "pilot_variants_path",
+    "read_pilot_variants",
     "read_review",
     "read_sample",
     "review_sheet_path",
@@ -130,8 +137,50 @@ def _eligible_by_db(
     return dbs, by_db
 
 
+def pilot_dir(benchmark: str, root: Path | str | None = None) -> Path:
+    """`<repo>/pilot/<benchmark>/`, tracked in git: the pilot's exact inputs travel with the code (decided by Hani,
+    2026-11-21), so anyone who pulls the repo runs the same variants. `root` replaces the repo root (tests use this)."""
+    base = Path(root) if root is not None else find_repo_root(Path.cwd().resolve())
+    return base / "pilot" / benchmark
+
+
 def sample_path(benchmark: str, root: Path | str | None = None) -> Path:
-    return variants_path(benchmark, root).with_name(f"{benchmark}-pilot-sample.json")
+    return pilot_dir(benchmark, root) / "sample.json"
+
+
+def pilot_variants_path(benchmark: str, root: Path | str | None = None) -> Path:
+    return pilot_dir(benchmark, root) / "variants.jsonl"
+
+
+def export_pilot(ds: Dataset, root: Path | str | None = None) -> Path:
+    """Copy the sampled questions' variants (every condition that exists) from the variants file to the tracked
+    `pilot/<benchmark>/variants.jsonl`, in sample order. `apply_review` calls this, so the tracked file always holds
+    the review's latest state."""
+    stored = read_variants(ds.benchmark, root)
+    uids = read_sample(ds.benchmark, root)["uids"]
+    records = [
+        stored[f"{u}:{c}"].to_dict()
+        for u in uids
+        for c in CONDITIONS
+        if f"{u}:{c}" in stored
+    ]
+    path = pilot_variants_path(ds.benchmark, root)
+    write_jsonl(path, records)
+    return path
+
+
+def read_pilot_variants(
+    benchmark: str, root: Path | str | None = None
+) -> dict[str, Variant]:
+    """The tracked pilot variants by `variant_id`: what `pilot run` runs."""
+    path = pilot_variants_path(benchmark, root)
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as fh:
+        return {
+            v.variant_id: v
+            for v in (Variant.from_dict(json.loads(line)) for line in fh)
+        }
 
 
 def read_sample(benchmark: str, root: Path | str | None = None) -> dict:
@@ -379,6 +428,7 @@ def apply_review(
         outcome.rejected.append(uid)
         outcome.replacements[uid] = nxt
     write_sample(ds.benchmark, sample["seed"], uids, rejected_log, root)
+    export_pilot(ds, root)
 
     new = [u for u in outcome.replacements.values() if u]
     if new:
@@ -544,7 +594,7 @@ def main(argv: list[str] | None = None) -> None:
     from qweiry.model_client import OllamaClient
     from qweiry.runner import RunSettings, run
 
-    variants = read_variants("bird")
+    variants = read_pilot_variants("bird")
     uids = read_sample("bird")["uids"][: args.limit]
     ids = pilot_variant_ids(
         variants, uids, tuple(args.conditions.split(",")), dry_run=args.dry_run
@@ -622,7 +672,7 @@ def _report_commands(args, ds: Dataset) -> None:
     if not run_ids:
         raise SystemExit(f"no pilot runs in {out_dir}")
     records = [r for run_id in run_ids for r in read_results(run_id).records]
-    variants = read_variants("bird")
+    variants = read_pilot_variants("bird")
     if args.command == "labels":
         items = label_items(records, variants, {q.uid: q for q in ds.questions})
         paths = write_label_sheets(items, out_dir)

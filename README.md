@@ -57,6 +57,9 @@ build_variants(ds, timeout_s=30, descriptions=load_descriptions())      # BIRD; 
 
 ## Running the pilot
 
+The full guide, including setting up a new machine and how to do the review, is [`docs/pilot.md`](docs/pilot.md).
+The pilot's exact inputs are tracked in `pilot/bird/`.
+
 The pilot is 20 BIRD questions, each as an untouched, a destructive and a misleading variant, in the three agent
 settings, on qwen3:8b through a local Ollama with thinking on (D4, D30). Results go to `results/` and the review files
 to `data/variants/`, both gitignored. Prefix each command with `QWEIRY_DATA_DIR=...` in a worktree (see below).
