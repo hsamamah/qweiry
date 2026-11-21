@@ -9,7 +9,9 @@ order and next to each other, in the text. Two words match when they are equal, 
 and differ by one letter (an insertion, a deletion or a substitution). That second part is deliberate. BIRD's databases
 contain misspelt names (the column `CreaionDate` while the evidence says "CreationDate") and spelling variants ("colour"
 for "color"), and run 2's exact whole-word match missed both (notebook 06, defect 1). Words under 5 letters must match
-exactly, so "id" does not match "is".
+exactly, so "id" does not match "is", except that a plural made by adding "s" or "es" also matches, for words of any
+length: "birth dates" names `birth_date` (a refusal in the 2026-11-21 timing run said exactly that, and the strict
+check missed it).
 
 What the rule does not do: tell a column's name apart from the same word used as plain English. A column called `name`
 matches every sentence that contains the word "name". That errs towards removing too much, never too little, and the
@@ -43,9 +45,10 @@ def sentences(text: str) -> list[str]:
 
 
 def mentions(text: str, name: str, *, fuzzy: bool = True) -> bool:
-    """True when `text` contains the words of `name` in order, allowing one letter of difference per long word.
+    """True when `text` contains the words of `name` in order, allowing one letter of difference per long word and a
+    plural ("s" or "es") of any word.
 
-    With `fuzzy=False` every word must be equal: the whole name, spelt as the database spells it. The description
+    With `fuzzy=False` every word must be equal, with no plurals either: the whole name, spelt as the database spells it. The description
     scrub uses that (D5), because descriptions are long and a near-match there removes text that merely sounds alike.
     """
     want, have = words(name), words(text)
@@ -82,9 +85,14 @@ def remove_sentence(text: str, sentence: str, *, where: str = "the text") -> str
 
 
 def _close(a: str, b: str) -> bool:
-    if a == b:
+    if a == b or _plural(a, b) or _plural(b, a):
         return True
     return len(a) >= _MIN_FUZZY and len(b) >= _MIN_FUZZY and _one_edit(a, b)
+
+
+def _plural(singular: str, other: str) -> bool:
+    """`other` is `singular` with "s" or "es" added: "dates" for `date`, "ids" for `id`."""
+    return other in (singular + "s", singular + "es")
 
 
 def _one_edit(a: str, b: str) -> bool:

@@ -95,3 +95,15 @@ def test_without_fuzzy_only_the_exact_words_match():
     assert not mentions("the colour of the car", "color", fuzzy=False)
     assert mentions("the Color of the car", "color", fuzzy=False)
     assert mentions("Free Meal Count here", "FreeMealCount", fuzzy=False)
+
+
+def test_a_plural_matches_for_words_of_any_length():
+    # A real refusal from the 2026-11-21 timing run, on a variant hiding `birth_date`.
+    assert mentions("no information about clients' birth dates", "birth_date")
+    assert mentions("the ids of the rows", "id")
+    assert mentions("the note column", "Notes")  # the column can be the plural one
+    assert mentions("all the boxes", "box")
+    assert not mentions("this is a list", "id")  # "is" is not "id" plus s
+    assert not mentions(
+        "the birth dates", "birth_date", fuzzy=False
+    )  # exact mode stays exact
