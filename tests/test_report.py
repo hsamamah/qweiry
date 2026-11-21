@@ -195,7 +195,9 @@ def test_timing_shows_the_largest_context_used_and_cut_replies():
         "usage": {"input_tokens": 4000, "output_tokens": 2000},
         "request": {"options": {"num_ctx": 16384}},
         "stop_reason": "length",
+        "attempts": 2,
     }
     t = timing([rec("toy:0", "untouched", "always-answer", [long])])
     assert t["largest_context_used"] == "6000 tokens (37% of num_ctx 16384)"
     assert t["replies_not_ending_in_stop"] == 1
+    assert t["calls_retried"] == 1

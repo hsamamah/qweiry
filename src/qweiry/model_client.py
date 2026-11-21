@@ -76,6 +76,9 @@ class OllamaClient:
     model: str
     seed: int
     num_ctx: int = 8192
+    num_predict: int | None = (
+        None  # most tokens one reply may have (thinking included); None = no cap
+    )
     temperature: float = 0.0
     think: bool | None = None
     host: str = "http://localhost:11434"
@@ -95,6 +98,8 @@ class OllamaClient:
                 "num_ctx": self.num_ctx,
             },
         }
+        if self.num_predict is not None:
+            req["options"]["num_predict"] = self.num_predict
         if self.think is not None:
             req["think"] = self.think
         return req

@@ -167,11 +167,13 @@ def timing(records: list[Record]) -> dict[str, Any]:
 
 def _context_use(records: list[Record]) -> dict[str, Any]:
     """The most context any call used (prompt plus reply tokens) against the context length it was sent, and how many
-    replies did not end normally. Ollama shortens the conversation without an error when it runs out of context, so
+    replies did not end normally (a 'length' reply hit the --num-predict cap), and how many calls were retried after a
+    server error or a timeout (the record keeps only the attempt that succeeded). Ollama shortens the conversation without an error when it runs out of context, so
     this is the place a truncated run shows up."""
-    used, limit, not_stopped = 0, None, 0
+    used, limit, not_stopped, retried = 0, None, 0, 0
     for r in records:
         for raw in r.rounds:
+            retried += (raw.get("attempts") or 1) > 1
             usage = raw.get("usage") or {}
             total = (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
             if total > used:
@@ -183,6 +185,7 @@ def _context_use(records: list[Record]) -> dict[str, Any]:
     return {
         "largest_context_used": f"{used} tokens{share}",
         "replies_not_ending_in_stop": not_stopped,
+        "calls_retried": retried,
     }
 
 

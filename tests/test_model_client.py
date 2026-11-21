@@ -57,6 +57,14 @@ def test_sends_every_setting_and_the_messages():
     }
 
 
+def test_num_predict_is_sent_only_when_set():
+    server = FakeServer(CHAT_REPLY, CHAT_REPLY)
+    client(server, num_predict=8192).complete(MESSAGES)
+    assert server.requests[0][1]["options"]["num_predict"] == 8192
+    client(server).complete(MESSAGES)
+    assert "num_predict" not in server.requests[1][1]["options"]
+
+
 def test_think_is_left_out_when_not_set():
     server = FakeServer(CHAT_REPLY)
     client(server).complete(MESSAGES)

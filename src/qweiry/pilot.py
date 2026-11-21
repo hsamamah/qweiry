@@ -571,6 +571,13 @@ def main(argv: list[str] | None = None) -> None:
         "needs room on top (measured 2026-11-21)",
     )
     r.add_argument(
+        "--num-predict",
+        type=int,
+        default=8192,
+        help="most tokens one reply may have, thinking included: a reply that loops ends as 'length' instead of "
+        "overflowing the context (largest prompt + this stays under --num-ctx)",
+    )
+    r.add_argument(
         "--dry-run", action="store_true", help="allow unverified or missing variants"
     )
     r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
@@ -634,6 +641,7 @@ def main(argv: list[str] | None = None) -> None:
         seed=args.seed,
         think=not args.no_think,
         num_ctx=args.num_ctx,
+        num_predict=args.num_predict,
         timeout_s=1800,
     )
     settings = sorted(ALLOWED_ACTIONS) if args.setting == "all" else [args.setting]

@@ -2,8 +2,9 @@
 
 The pilot is 20 BIRD questions, each run as an untouched and a destructive variant, plus a misleading variant where
 the review found a sentence that misleads, in the three agent settings (always answer, answer or refuse, answer, refuse or clarify). It runs on qwen3:8b through a local Ollama with
-thinking on, one call per item at temperature 0 with seed 7380, up to 3 replies per item, and a 16,384-token context
-(the largest prompt is about 4,500 tokens; the report shows the most any call used). Decisions: D4, D8, D21,
+thinking on, one call per item at temperature 0 with seed 7380, up to 3 replies per item, a 16,384-token context
+(the largest prompt is about 4,500 tokens; the report shows the most any call used) and at most 8,192 tokens per reply
+(a reply that loops ends as `length`; the report counts those and any retried call). Decisions: D4, D8, D21,
 D30 in [decisions](decisions.md).
 
 The pilot's exact inputs are tracked in git, in `pilot/bird/`:
