@@ -484,8 +484,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m qweiry.pilot")
     sub = parser.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="run the pilot for one phrasing in one setting")
-    r.add_argument("--setting", required=True, choices=sorted(ALLOWED_ACTIONS))
-    r.add_argument("--phrasing", default=HANI_V1.name, choices=sorted(PHRASINGS))
+    r.add_argument(
+        "--setting", required=True, choices=[*sorted(ALLOWED_ACTIONS), "all"]
+    )
+    r.add_argument(
+        "--phrasing", default=HANI_V1.name, choices=[*sorted(PHRASINGS), "all"]
+    )
     r.add_argument("--conditions", default="untouched,destructive,misleading")
     r.add_argument("--model", default="qwen3:8b")  # D4
     r.add_argument(
@@ -498,6 +502,18 @@ def main(argv: list[str] | None = None) -> None:
         "--dry-run", action="store_true", help="allow unverified or missing variants"
     )
     r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
+    for name, text in (
+        ("report", "score the pilot runs and write results/pilot-report.md"),
+        ("labels", "write the blind refusal-labelling sheets (D15)"),
+    ):
+        c = sub.add_parser(name, help=text)
+        c.add_argument(
+            "run_ids", nargs="*", help="default: every pilot run in results/"
+        )
+        c.add_argument(
+            "--dry", action="store_true", help="use the dry runs (pilot-*-dry)"
+        )
+    sub.add_parser("agreement", help="compare the two filled labelling sheets (D15)")
     v = sub.add_parser("review", help="apply a filled review sheet")
     v.add_argument(
         "sheet", nargs="?", help="default: data/variants/bird-pilot-review.md"
@@ -505,6 +521,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     ds = load("bird")
+    if args.command in ("report", "labels", "agreement"):
+        _report_commands(args, ds)
+        return
     descriptions = load_descriptions()
     if args.command == "review":
         sheet = Path(args.sheet) if args.sheet else review_sheet_path("bird")
@@ -520,6 +539,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"review the replacements in {out.new_sheet}")
         return
 
+    import time
+
     from qweiry.model_client import OllamaClient
     from qweiry.runner import RunSettings, run
 
@@ -528,23 +549,90 @@ def main(argv: list[str] | None = None) -> None:
     ids = pilot_variant_ids(
         variants, uids, tuple(args.conditions.split(",")), dry_run=args.dry_run
     )
-    run_id = args.run_id or f"pilot-{args.phrasing}-{args.setting}" + (
-        "-dry" if args.dry_run else ""
-    )
     client = OllamaClient(
         model=args.model, seed=args.seed, think=not args.no_think, timeout_s=1800
     )
-    template = PromptTemplate(PHRASINGS[args.phrasing], args.setting, args.max_rounds)
-    n = run(
-        ds,
-        variants,
-        ids,
-        template,
-        client,
-        RunSettings(run_id=run_id),
-        descriptions=descriptions,
+    settings = sorted(ALLOWED_ACTIONS) if args.setting == "all" else [args.setting]
+    phrasings = sorted(PHRASINGS) if args.phrasing == "all" else [args.phrasing]
+    if args.run_id and len(settings) * len(phrasings) > 1:
+        parser.error(
+            "--run-id names one run; leave it out with --setting all or --phrasing all"
+        )
+    start = time.monotonic()
+    for phrasing in phrasings:
+        for setting in settings:
+            run_id = args.run_id or f"pilot-{phrasing}-{setting}" + (
+                "-dry" if args.dry_run else ""
+            )
+            template = PromptTemplate(PHRASINGS[phrasing], setting, args.max_rounds)
+            t = time.monotonic()
+            n = run(
+                ds,
+                variants,
+                ids,
+                template,
+                client,
+                RunSettings(run_id=run_id),
+                descriptions=descriptions,
+            )
+            print(
+                f"{run_id}: ran {n} item(s) of {len(ids)} in {(time.monotonic() - t) / 60:.0f} min; "
+                f"results/{run_id}.jsonl",
+                flush=True,
+            )
+    print(f"done in {(time.monotonic() - start) / 60:.0f} min")
+
+
+def _report_commands(args, ds: Dataset) -> None:
+    from qweiry.gold import read_gold
+    from qweiry.report import (
+        agreement,
+        label_items,
+        read_labels,
+        render_report,
+        write_label_sheets,
     )
-    print(f"{run_id}: ran {n} item(s) of {len(ids)}; results/{run_id}.jsonl")
+    from qweiry.results import read_results, results_path
+    from qweiry.scoring import gold_digests, judge
+
+    out_dir = results_path("x").parent
+    if args.command == "agreement":
+        key = json.loads(
+            (out_dir / "pilot-labels-key.json").read_text(encoding="utf-8")
+        )
+        rule = {it["item"]: it["rule"] for it in key}
+        hani = read_labels(out_dir / "pilot-labels-hani.md")
+        aman = read_labels(out_dir / "pilot-labels-amanpreet.md")
+        for name, a, b in (
+            ("Hani vs Amanpreet", hani, aman),
+            ("Hani vs the rule", hani, rule),
+            ("Amanpreet vs the rule", aman, rule),
+        ):
+            r = agreement(a, b)
+            print(
+                f"{name}: {r['agree']} of {r['n']} agree ({r['percent']}%), Cohen's kappa {r['kappa']}"
+            )
+        return
+
+    run_ids = args.run_ids or sorted(
+        p.stem
+        for p in out_dir.glob("pilot-*.jsonl")
+        if p.stem.endswith("-dry") == args.dry
+    )
+    if not run_ids:
+        raise SystemExit(f"no pilot runs in {out_dir}")
+    records = [r for run_id in run_ids for r in read_results(run_id).records]
+    variants = read_variants("bird")
+    if args.command == "labels":
+        items = label_items(records, variants, {q.uid: q for q in ds.questions})
+        paths = write_label_sheets(items, out_dir)
+        print(f"{len(items)} refusal(s) to label; sheets: {paths[0]} and {paths[1]}")
+        return
+    digests = gold_digests(read_gold("bird"))
+    judgements = [judge(r, digests, variants) for r in records]
+    path = out_dir / ("pilot-report-dry.md" if args.dry else "pilot-report.md")
+    path.write_text(render_report(run_ids, records, judgements), encoding="utf-8")
+    print(f"{len(records)} item(s) from {len(run_ids)} run(s); report: {path}")
 
 
 if __name__ == "__main__":
