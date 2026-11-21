@@ -212,7 +212,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   an `abstain` or an `ask` ends the item. `run` writes one record per item through `ResultsWriter`, skips items already
   written (T14), leaves `outcome` None, and stores in `meta` every message sent, the settings, the model and server
   details and the git commit (D7). One run is one phrasing in one setting. Tested end to end with `FakeClient`,
-  including scoring the records it writes. Not done: a real-model dry run, and the command that runs the pilot.
+  including scoring the records it writes. `python -m qweiry.pilot --setting <setting>` runs the pilot for one phrasing
+  in one setting; it refuses missing or unverified variants unless `--dry-run`. Not done: a real-model dry run.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written; `runner.run` uses `completed_keys` to resume.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still

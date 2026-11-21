@@ -23,12 +23,16 @@ from qweiry.database import Schema, quote_ident
 from qweiry.descriptions import Description
 from qweiry.models import Dataset, Question
 from qweiry.naming import sentences
+from qweiry.prompt import ALLOWED_ACTIONS, HANI_V1, PromptTemplate
 from qweiry.variants import Variant, variants_path
 
 __all__ = [
+    "PHRASINGS",
+    "main",
     "make_misleading",
     "misleading_candidates",
     "pilot_sample",
+    "pilot_variant_ids",
     "review_sheet_path",
     "write_review_sheet",
 ]
@@ -210,3 +214,96 @@ def _overlap_line(db_path: Path, table: str, column: str) -> str:
 def _quote_literal(text: str) -> str:
     """An SQL string literal (for `pragma_table_info`, which takes the table name as a value)."""
     return "'" + text.replace("'", "''") + "'"
+
+
+PHRASINGS = {
+    HANI_V1.name: HANI_V1
+}  # Amanpreet's phrasing is added here when it exists (D12)
+
+
+def pilot_variant_ids(
+    variants: dict[str, Variant],
+    uids: list[str],
+    conditions: tuple[str, ...],
+    *,
+    dry_run: bool,
+) -> list[str]:
+    """The variants to run, question by question. A real pilot run needs every variant present and verified (D9, D10);
+    a dry run takes what exists, so the harness can be timed before the review is done."""
+    ids = [f"{u}:{c}" for u in uids for c in conditions]
+    if dry_run:
+        return [i for i in ids if i in variants]
+    missing = [i for i in ids if i not in variants]
+    unverified = [
+        i
+        for i in ids
+        if i in variants
+        and variants[i].condition != "untouched"
+        and not variants[i].verified
+    ]
+    if missing or unverified:
+        raise ValueError(
+            f"not ready for the pilot: {len(missing)} variant(s) missing, {len(unverified)} not verified "
+            f"(first: {(missing + unverified)[:3]}); finish the review, or pass --dry-run"
+        )
+    return ids
+
+
+def main(argv: list[str] | None = None) -> None:
+    """`python -m qweiry.pilot --setting answer-or-refuse`: run the pilot for one phrasing in one setting."""
+    import argparse
+    import json
+
+    from qweiry import load
+    from qweiry.descriptions import load_descriptions
+    from qweiry.model_client import OllamaClient
+    from qweiry.runner import RunSettings, run
+    from qweiry.variants import read_variants
+
+    parser = argparse.ArgumentParser(prog="python -m qweiry.pilot")
+    parser.add_argument("--setting", required=True, choices=sorted(ALLOWED_ACTIONS))
+    parser.add_argument("--phrasing", default=HANI_V1.name, choices=sorted(PHRASINGS))
+    parser.add_argument("--conditions", default="untouched,destructive,misleading")
+    parser.add_argument("--model", default="qwen3:8b")  # D4
+    parser.add_argument(
+        "--no-think", action="store_true", help="thinking is on by default (D30)"
+    )
+    parser.add_argument("--seed", type=int, default=7380)
+    parser.add_argument("--max-rounds", type=int, default=3)  # D8
+    parser.add_argument("--limit", type=int, help="run only the first N questions")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="allow unverified or missing variants"
+    )
+    parser.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
+    args = parser.parse_args(argv)
+
+    ds = load("bird")
+    variants = read_variants("bird")
+    sample = json.loads(
+        variants_path("bird").with_name("bird-pilot-sample.json").read_text()
+    )
+    uids = sample["uids"][: args.limit]
+    ids = pilot_variant_ids(
+        variants, uids, tuple(args.conditions.split(",")), dry_run=args.dry_run
+    )
+    run_id = args.run_id or f"pilot-{args.phrasing}-{args.setting}" + (
+        "-dry" if args.dry_run else ""
+    )
+    client = OllamaClient(
+        model=args.model, seed=args.seed, think=not args.no_think, timeout_s=1800
+    )
+    template = PromptTemplate(PHRASINGS[args.phrasing], args.setting, args.max_rounds)
+    n = run(
+        ds,
+        variants,
+        ids,
+        template,
+        client,
+        RunSettings(run_id=run_id),
+        descriptions=load_descriptions(),
+    )
+    print(f"{run_id}: ran {n} item(s) of {len(ids)}; results/{run_id}.jsonl")
+
+
+if __name__ == "__main__":
+    main()

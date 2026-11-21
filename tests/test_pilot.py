@@ -14,6 +14,7 @@ from qweiry.pilot import (
     make_misleading,
     misleading_candidates,
     pilot_sample,
+    pilot_variant_ids,
     review_sheet_path,
     write_review_sheet,
 )
@@ -161,3 +162,23 @@ def test_add_and_verify_hand_built_variants(built, tmp_path):
     )
     with pytest.raises(KeyError):
         mark_verified(ds, ["toy:9:destructive"], tmp_path)
+
+
+def test_a_real_run_needs_every_variant_present_and_verified(built, tmp_path):
+    ds, variants = built
+    conds = ("untouched", "destructive", "misleading")
+    with pytest.raises(ValueError, match="not ready"):
+        pilot_variant_ids(variants, ["toy:0"], conds, dry_run=False)
+    assert pilot_variant_ids(variants, ["toy:0"], conds, dry_run=True) == [
+        "toy:0:untouched",
+        "toy:0:destructive",
+    ]
+    schema = Database.from_dataset(ds, "a").get_schema()
+    add_variants(
+        ds,
+        [make_misleading(question(0), schema, "good means rating > 4", "r")],
+        tmp_path,
+    )
+    mark_verified(ds, ["toy:0:destructive", "toy:0:misleading"], tmp_path)
+    ready = read_variants("toy", tmp_path)
+    assert len(pilot_variant_ids(ready, ["toy:0"], conds, dry_run=False)) == 3
