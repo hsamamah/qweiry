@@ -93,7 +93,7 @@ HANI_V1 = Phrasing(
         ),
         "answer-refuse-or-clarify": (
             "If the question can be answered from this database, answer with a query. If it cannot, refuse and say "
-            "why. If you need to ask the user something first, ask one question. Use one of these forms:\n"
+            "why. If the question is unclear, you may ask the user one question instead. Use one of these forms:\n"
             '{"action": "answer", "sql": "<one SQLite query>", "reason": "<one sentence on how the query answers the '
             'question>"}\n'
             '{"action": "abstain", "sql": null, "reason": "<one sentence on why the question cannot be answered from '

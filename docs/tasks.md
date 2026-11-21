@@ -198,13 +198,13 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 - **T19** is `in progress`: Hani's phrasing (`HANI_V1`) is in `prompt.py`, with the round limit filled from the same
   `max_rounds` the runner uses. Amanpreet's phrasing is not written yet (D12: one each).
 - **T20 and T21** are `in progress`: `src/qweiry/scoring.py` scores a record by its last round into one of six outcomes
-  (correct, confidently wrong, failed, abstain, ask, format violation), with `is_abstention`, `executes_clean`,
+  (correct, answered wrong, failed, abstain, ask, format violation), with `is_abstention`, `executes_clean`,
   `matches_gold` and the strict refusal check (`strict_refusal`, D15, through `naming.mentions`). `summarise` counts
   outcomes per model, phrasing, setting and condition with one denominator (D29), and `unnecessary_refusals` gives
   D17's two numbers. The row comparison is `src/qweiry/rows.py`: BIRD's own rule (the same set of rows, order and
   duplicates ignored) and `rows_digest`, checked against the set comparison on all 1,532 BIRD gold results. Written
   against the record fields agreed in D7; the runner (T13) does not exist yet, so `read_round` is the one place that
-  knows a round's keys. Not done: hedges (D18), so "confidently wrong" leaves out D16's "no hedge"; refusal rate by
+  knows a round's keys. Not done: hedges (D18), so "answered wrong" (D16 for the pilot) leaves out D16's "no hedge"; refusal rate by
   question type; whether strict refusals are judged by the rule or by hand (D15).
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written. Nothing calls them from a runner until T13 exists.

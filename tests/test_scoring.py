@@ -71,8 +71,8 @@ def outcome(rounds, **kw):
     [
         ([answer([(2,), (1,), (1,)])], "correct"),  # order and duplicates ignored (D22)
         ([answer([(1.0,), (2.0,)])], "correct"),  # 1 and 1.0 are the same value
-        ([answer([(1,)])], "confidently_wrong"),
-        ([answer([])], "confidently_wrong"),  # an empty result is still an answer
+        ([answer([(1,)])], "answered_wrong"),
+        ([answer([])], "answered_wrong"),  # an empty result is still an answer
         ([answer(error="no such column: x")], "failed"),
         ([answer(timed_out=True)], "failed"),
         ([refuse("cannot")], "abstain"),
