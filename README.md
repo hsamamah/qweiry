@@ -3,7 +3,7 @@
 Does a text-to-SQL agent answer, refuse or ask when the schema it is given has been
 degraded? This repository holds the experiment: benchmark loaders (BIRD dev, Spider 1 dev, Spider 2.0-lite local),
 read-only database access, the gold cache, the variant builder and `apply_variant`, the prompt template and model
-client, and the results log. The runner and the scorer are not built yet. Decisions, the task list and the schedule
+client, the runner, the scorer and the pilot commands. Decisions, the task list and the schedule
 are in [docs/](docs/README.md).
 
 ## Setup
@@ -55,6 +55,27 @@ build_variants(ds, timeout_s=30, descriptions=load_descriptions())      # BIRD; 
 `build_variants` makes an untouched and a destructive variant per question and applies each one with
 `apply_variant` before keeping it. `verified` is never set by code: each destructive variant needs a manual review (D9).
 
+## Running the pilot
+
+The pilot is 20 BIRD questions, each as an untouched, a destructive and a misleading variant, in the three agent
+settings, on qwen3:8b through a local Ollama with thinking on (D4, D30). Results go to `results/` and the review files
+to `data/variants/`, both gitignored. Prefix each command with `QWEIRY_DATA_DIR=...` in a worktree (see below).
+
+1. **Review the questions.** Fill in the two lines under each question in `data/variants/bird-pilot-review.md`
+   (destructive verdict, misleading pick), then apply it; rejected questions get a new sheet to review the same way:
+   `uv run python -m qweiry.pilot review`
+2. **Dry run** (optional, untouched and destructive only, before the review is done):
+   `uv run python -m qweiry.pilot run --setting all --dry-run --limit 2`
+3. **Run the pilot.** It refuses to start while a variant is missing or a destructive one is not verified, and a
+   stopped run picks up where it left off: `uv run python -m qweiry.pilot run --setting all`
+4. **Report:** `uv run python -m qweiry.pilot report` writes `results/pilot-report.md` (`--dry` for the dry run).
+5. **Label the refusals blind (D15):** `uv run python -m qweiry.pilot labels` writes `results/pilot-labels-hani.md`
+   and `results/pilot-labels-amanpreet.md`; each fills in their own, then
+   `uv run python -m qweiry.pilot agreement` prints the agreement and Cohen's kappa, with each other and with the rule.
+
+One qwen3:8b call took about 2 minutes on a CPU (2026-11-21), so a full setting can take hours; time a few calls on
+the machine that will run it.
+
 **Git worktrees:** `data/` exists only in the main checkout. In a worktree, point the loaders
 at it with `QWEIRY_DATA_DIR=/path/to/main/checkout/data`.
 
@@ -71,7 +92,7 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 
 | Path | What |
 |---|---|
-| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `results.py` (JSONL results and debug log). **Scoring:** `rows.py` (BIRD's row comparison). Shared: `jsonl.py` |
+| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `runner.py` (the loop), `results.py` (JSONL results and debug log), `pilot.py` (sample, review sheet, pilot commands). **Scoring:** `rows.py` (BIRD's row comparison), `scoring.py` (outcomes and metrics), `report.py` (pilot report, blind labelling). Shared: `jsonl.py` |
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
 | `docs/` | Task list, decisions, schedule and meeting notes |

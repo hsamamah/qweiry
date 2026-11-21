@@ -208,7 +208,10 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   duplicates ignored) and `rows_digest`, checked against the set comparison on all 1,532 BIRD gold results. Written
   against the record fields agreed in D7; the runner (T13) does not exist yet, so `read_round` is the one place that
   knows a round's keys. Not done: hedges (D18), so "answered wrong" (D16 for the pilot) leaves out D16's "no hedge"; refusal rate by
-  question type; whether strict refusals are judged by the rule or by hand (D15).
+  question type. `src/qweiry/report.py` builds the pilot report (`python -m qweiry.pilot report`): the tables
+  above, what the agent did on destructive variants, whether the misleading arm misled (D19), the fence rate against
+  D29's 10% threshold, and timing. It also writes the blind refusal-labelling sheets and computes agreement and
+  Cohen's kappa (D15: the rule plus both labellers).
 - **T13** is `in progress`: `src/qweiry/runner.py`, built by Hani after Amanpreet handed it over (2026-11-19).
   `run_item` is the loop of D8: `apply_variant`, the prompt, the model, `validate`, then `run_sql` with the hidden
   columns; an error goes back word for word and an empty result as "no rows", up to `max_rounds`; a format violation,
