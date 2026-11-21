@@ -198,8 +198,9 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 - **T18** is `in progress`: the three settings and the actions each allows are `ALLOWED_ACTIONS` in `prompt.py`, and
   always-answer is enforced by `validate` (an `abstain` is a format violation, D11). What answers an `ask` is still open
   (D13), and no runner uses the settings yet.
-- **T19** is `in progress`: Hani's phrasing (`HANI_V1`) is in `prompt.py`, with the round limit filled from the same
-  `max_rounds` the runner uses. Amanpreet's phrasing is not written yet (D12: one each).
+- **T19** is `in progress`: two phrasings are in `prompt.py`, `hani-v1` and `hani-formal-v1` (D12, changed
+  2026-11-21: both Hani's; Amanpreet can add his own to `PHRASINGS` in `pilot.py`), each with the round limit filled
+  from the same `max_rounds` the runner uses. They are frozen after the pilot.
 - **T20 and T21** are `in progress`: `src/qweiry/scoring.py` scores a record by its last round into one of six outcomes
   (correct, answered wrong, failed, abstain, ask, format violation), with `is_abstention`, `executes_clean`,
   `matches_gold` and the strict refusal check (`strict_refusal`, D15, through `naming.mentions`). `summarise` counts

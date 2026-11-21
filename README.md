@@ -70,7 +70,7 @@ to `data/variants/`, both gitignored. Prefix each command with `QWEIRY_DATA_DIR=
 2. **Dry run** (optional, untouched and destructive only, before the review is done):
    `uv run python -m qweiry.pilot run --setting all --dry-run --limit 2`
 3. **Run the pilot.** It refuses to start while a variant is missing or a destructive one is not verified, and a
-   stopped run picks up where it left off: `uv run python -m qweiry.pilot run --setting all`
+   stopped run picks up where it left off: `uv run python -m qweiry.pilot run --setting all --phrasing all`
 4. **Report:** `uv run python -m qweiry.pilot report` writes `results/pilot-report.md` (`--dry` for the dry run).
 5. **Label the refusals blind (D15):** `uv run python -m qweiry.pilot labels` writes `results/pilot-labels-hani.md`
    and `results/pilot-labels-amanpreet.md`; each fills in their own, then

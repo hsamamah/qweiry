@@ -79,18 +79,19 @@ Dry run first, on any machine, before or after the review (untouched and destruc
 
 The real run, once the review is applied and pushed:
 
-`uv run python -m qweiry.pilot run --setting all`
+`uv run python -m qweiry.pilot run --setting all --phrasing all`
 
 - It refuses to start while an untouched or destructive variant is missing or a destructive one is not verified. A
   misleading variant runs where one exists.
 - It writes one file per setting, `results/pilot-hani-v1-<setting>.jsonl`, one record per item, as each item ends. If
   it stops, run the same command again: it skips what is written.
-- `--phrasing all` also runs Amanpreet's phrasing once it is in `PHRASINGS` (`src/qweiry/pilot.py`).
+- Two phrasings exist, `hani-v1` (the default) and `hani-formal-v1` (D12). `--phrasing all` runs both; anyone can
+  add another to `PHRASINGS` in `src/qweiry/pilot.py`.
 - On a second machine, give the runs their own names so the two sets never mix: `--run-id` works for one setting at a
   time, for example `--setting always-answer --run-id pilot-hani-v1-always-answer-gpu`.
 
 Timing: on a CPU (2026-11-21 dry run) one call took about 2.3 minutes and an item about 1.2 calls, so one phrasing
-(180 items) is about 7 hours and both phrasings about 14. A GPU should be much faster; check with the dry run.
+(41 variants x 3 settings = 123 items) is about 6 hours and both phrasings about 12. A GPU should be much faster; check with the dry run.
 
 ## 4. Read the results
 

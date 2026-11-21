@@ -32,7 +32,7 @@ from qweiry.jsonl import write_jsonl
 from qweiry.models import Dataset, Question
 from qweiry.naming import sentences
 from qweiry.paths import find_repo_root
-from qweiry.prompt import ALLOWED_ACTIONS, HANI_V1, PromptTemplate
+from qweiry.prompt import ALLOWED_ACTIONS, HANI_FORMAL_V1, HANI_V1, PromptTemplate
 from qweiry.variants import (
     CONDITIONS,
     Variant,
@@ -499,9 +499,8 @@ def _quote_literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-PHRASINGS = {
-    HANI_V1.name: HANI_V1
-}  # Amanpreet's phrasing is added here when it exists (D12)
+# Every phrasing the pilot can run (D12). Amanpreet can add his own here.
+PHRASINGS = {p.name: p for p in (HANI_V1, HANI_FORMAL_V1)}
 
 
 def pilot_variant_ids(
