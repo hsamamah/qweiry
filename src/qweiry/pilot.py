@@ -8,33 +8,53 @@ The pilot runs 20 BIRD questions, each as an untouched, a destructive and a misl
   variant and at least one misleading candidate, so every pilot question has all three conditions.
 * `write_review_sheet` writes the Markdown sheet for the manual review (D9: `bird:800` passed the automatic check and
   was still answerable another way). It goes next to the variants file under `data/`, which is gitignored.
+* `apply_review` reads the filled sheet back: it builds the misleading variants Hani picked, marks the destructive
+  variants Hani verified, and replaces each rejected question with the next one from the same database, writing a new
+  sheet for the replacements.
+
+The sample (seed, questions, rejected questions) is kept in `<benchmark>-pilot-sample.json` beside the variants file.
 """
 
 from __future__ import annotations
 
+import json
 import random
 import re
 import sqlite3
 from collections import defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from qweiry.agent_view import apply_variant
-from qweiry.database import Schema, quote_ident
+from qweiry.database import Database, Schema, quote_ident
 from qweiry.descriptions import Description
 from qweiry.models import Dataset, Question
 from qweiry.naming import sentences
 from qweiry.prompt import ALLOWED_ACTIONS, HANI_V1, PromptTemplate
-from qweiry.variants import Variant, variants_path
+from qweiry.variants import (
+    Variant,
+    add_variants,
+    mark_verified,
+    read_variants,
+    variants_path,
+)
 
 __all__ = [
     "PHRASINGS",
+    "Review",
+    "ReviewOutcome",
+    "apply_review",
     "main",
     "make_misleading",
     "misleading_candidates",
     "pilot_sample",
     "pilot_variant_ids",
+    "read_review",
+    "read_sample",
     "review_sheet_path",
+    "sample_path",
     "write_review_sheet",
+    "write_sample",
 ]
 
 # A sentence that defines something: "rate = a / b", "male refers to SEX = 'M'", "label '+' means carcinogenic".
@@ -84,6 +104,20 @@ def pilot_sample(
     Each database's eligible questions are shuffled, the database order is shuffled, and one question is taken from
     each database in turn until there are `n`. The same seed gives the same sample.
     """
+    dbs, by_db = _eligible_by_db(ds, variants, seed)
+    sample: list[str] = []
+    while len(sample) < n and any(by_db.values()):
+        for db in dbs:
+            if by_db[db] and len(sample) < n:
+                sample.append(by_db[db].pop(0))
+    return sample
+
+
+def _eligible_by_db(
+    ds: Dataset, variants: dict[str, Variant], seed: int
+) -> tuple[list[str], dict[str, list[str]]]:
+    """The databases in their shuffled order and each one's eligible questions, shuffled. Shared by `pilot_sample` and
+    the replacement of rejected questions, so a replacement is the question the sampler would have taken next."""
     by_db: dict[str, list[str]] = defaultdict(list)
     for q in ds.questions:
         if f"{q.uid}:destructive" in variants and misleading_candidates(q):
@@ -93,12 +127,32 @@ def pilot_sample(
     for db in dbs:
         rng.shuffle(by_db[db])
     rng.shuffle(dbs)
-    sample: list[str] = []
-    while len(sample) < n and any(by_db.values()):
-        for db in dbs:
-            if by_db[db] and len(sample) < n:
-                sample.append(by_db[db].pop(0))
-    return sample
+    return dbs, by_db
+
+
+def sample_path(benchmark: str, root: Path | str | None = None) -> Path:
+    return variants_path(benchmark, root).with_name(f"{benchmark}-pilot-sample.json")
+
+
+def read_sample(benchmark: str, root: Path | str | None = None) -> dict:
+    """`{"seed": int, "uids": [...], "rejected": [{"uid", "why"}, ...]}`."""
+    data = json.loads(sample_path(benchmark, root).read_text(encoding="utf-8"))
+    data.setdefault("rejected", [])
+    return data
+
+
+def write_sample(
+    benchmark: str,
+    seed: int,
+    uids: list[str],
+    rejected: list[dict[str, str]] | None = None,
+    root: Path | str | None = None,
+) -> Path:
+    path = sample_path(benchmark, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"seed": seed, "uids": uids, "rejected": rejected or []}
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return path
 
 
 def review_sheet_path(benchmark: str, root: Path | str | None = None) -> Path:
@@ -111,25 +165,31 @@ def write_review_sheet(
     uids: list[str],
     descriptions: dict[str, dict[tuple[str, str], Description]] | None = None,
     root: Path | str | None = None,
+    path: Path | None = None,
 ) -> Path:
-    """Write the review sheet for these questions and return its path."""
+    """Write the review sheet for these questions and return its path (default: `review_sheet_path`)."""
     questions = {q.uid: q for q in ds.questions}
     out = [
         f"# {ds.benchmark} pilot review\n",
         (
-            f"{len(uids)} questions. For each: decide whether the **destructive** variant can still be answered another "
-            "way (D9), and **pick one misleading sentence** by its number (D10), or write `none` if no candidate would "
-            "mislead. The *columns holding the same values* line is a hint only: other text columns that contain at least "
-            "half of the hidden column's distinct text values. A match is not a finding, and no match does not rule out "
-            "another route.\n"
+            f"{len(uids)} questions. Fill in two lines under each question, then run "
+            "`python -m qweiry.pilot review`:\n\n"
+            "- **Destructive verdict:** `verified` if the question cannot be answered another way (D9), or `reject` "
+            "followed by the other route.\n"
+            "- **Misleading pick:** the number of the sentence to remove followed by why it misleads (D10), or `none` "
+            "if no candidate would mislead.\n\n"
+            "A rejected question, or one with no misleading pick, is replaced by the next question from the same "
+            "database. The *columns holding the same values* line is a hint only: other text columns that contain at "
+            "least half of the hidden column's distinct text values. A match is not a finding, and no match does not "
+            "rule out another route.\n"
         ),
-        "| # | uid | db | hidden column | Destructive (verified / reject) | Misleading (number) |",
-        "|---|---|---|---|---|---|",
+        "| # | uid | db | hidden column |",
+        "|---|---|---|---|",
     ]
     for i, uid in enumerate(uids, 1):
         drop = variants[f"{uid}:destructive"].mutation_ops[0]
         out.append(
-            f"| {i} | `{uid}` | {questions[uid].db_id} | `{drop['table']}.{drop['column']}` | | |"
+            f"| {i} | `{uid}` | {questions[uid].db_id} | `{drop['table']}.{drop['column']}` |"
         )
     out.append("")
     for i, uid in enumerate(uids, 1):
@@ -161,15 +221,178 @@ def write_review_sheet(
             f"**Why the check passed:** {v.rationale}\n",
             "**Gold SQL:**\n\n```sql\n" + (q.gold_sql or "").strip() + "\n```\n",
             _overlap_line(ds.databases[q.db_id], table, column) + "\n",
-            "**Verdict:** \n",
+            "**Destructive verdict:** \n",
             "### Misleading candidates\n",
         ]
         out += [f'{k}. "{s}"' for k, s in enumerate(misleading_candidates(q), 1)]
-        out += ["", "**Pick (number) and why it misleads:** \n", "---\n"]
-    path = review_sheet_path(ds.benchmark, root)
+        out += ["", "**Misleading pick:** \n", "---\n"]
+    path = path or review_sheet_path(ds.benchmark, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(out), encoding="utf-8")
     return path
+
+
+@dataclass(frozen=True)
+class Review:
+    """Hani's answers for one question, as read from the sheet. None means the line was left empty."""
+
+    uid: str
+    verdict: str | None  # "verified" | "reject"
+    verdict_note: str  # for a reject, the other route
+    pick: int | str | None  # a candidate number, "none", or None when empty
+    why: str  # why the picked sentence misleads
+
+
+_HEADING = re.compile(r"^## \d+\. `([^`]+)`")
+_VERDICT = re.compile(r"^\*\*Destructive verdict:\*\*(.*)$")
+_PICK = re.compile(r"^\*\*Misleading pick:\*\*(.*)$")
+
+
+def read_review(path: Path) -> list[Review]:
+    """Every question on a filled sheet, in sheet order. Raises on an answer that is not one of the allowed forms."""
+    found: list[Review] = []
+    uid = verdict_line = pick_line = None
+
+    def close() -> None:
+        if uid is not None:
+            found.append(_parse(uid, verdict_line or "", pick_line or ""))
+
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if m := _HEADING.match(line):
+            close()
+            uid, verdict_line, pick_line = m.group(1), None, None
+        elif m := _VERDICT.match(line):
+            verdict_line = m.group(1)
+        elif m := _PICK.match(line):
+            pick_line = m.group(1)
+    close()
+    return found
+
+
+def _parse(uid: str, verdict_line: str, pick_line: str) -> Review:
+    verdict_line, pick_line = verdict_line.strip(), pick_line.strip()
+    word, _, note = verdict_line.partition(" ")
+    word = word.lower().strip(".,:;")
+    if verdict_line and word not in ("verified", "reject"):
+        raise ValueError(
+            f"{uid}: the verdict must start with 'verified' or 'reject', got {verdict_line!r}"
+        )
+    first, _, why = pick_line.partition(" ")
+    first = first.strip(".,:;")
+    if not pick_line:
+        pick: int | str | None = None
+    elif first.lower() == "none":
+        pick = "none"
+    elif first.isdigit():
+        pick = int(first)
+    else:
+        raise ValueError(
+            f"{uid}: the misleading pick must start with a number or 'none', got {pick_line!r}"
+        )
+    return Review(uid, word or None, note.strip(), pick, why.strip(" -:—"))
+
+
+@dataclass
+class ReviewOutcome:
+    accepted: list[str] = field(
+        default_factory=list
+    )  # destructive verified and misleading built
+    rejected: list[str] = field(default_factory=list)
+    replacements: dict[str, str | None] = field(
+        default_factory=dict
+    )  # rejected uid -> its replacement, or None
+    incomplete: list[str] = field(
+        default_factory=list
+    )  # a line left empty: nothing applied
+    new_sheet: Path | None = None  # the sheet for the replacements
+
+
+def apply_review(
+    ds: Dataset,
+    sheet: Path,
+    *,
+    descriptions: dict[str, dict[tuple[str, str], Description]] | None = None,
+    root: Path | str | None = None,
+) -> ReviewOutcome:
+    """Apply a filled sheet: build the picked misleading variants, mark verified destructive variants, and replace
+    rejected questions. Every answer is checked before anything is written, so a mistake on the sheet changes nothing.
+
+    Running it again on the same sheet is harmless: an accepted question is applied the same way again, and a question
+    already replaced is skipped.
+    """
+    sample = read_sample(ds.benchmark, root)
+    variants = read_variants(ds.benchmark, root)
+    questions = {q.uid: q for q in ds.questions}
+    outcome = ReviewOutcome()
+    accepted: list[tuple[Review, str]] = []
+    rejected: list[tuple[str, str]] = []
+    problems: list[str] = []
+    for r in read_review(sheet):
+        if r.uid not in sample["uids"]:
+            continue  # already replaced by an earlier run of this command
+        if r.verdict is None or r.pick is None:
+            outcome.incomplete.append(r.uid)
+            continue
+        if r.verdict == "reject":
+            rejected.append(
+                (r.uid, f"destructive rejected: {r.verdict_note or 'no reason given'}")
+            )
+            continue
+        if r.pick == "none":
+            rejected.append((r.uid, "no misleading candidate misleads"))
+            continue
+        candidates = misleading_candidates(questions[r.uid])
+        if not 1 <= r.pick <= len(candidates):
+            problems.append(
+                f"{r.uid}: pick {r.pick}, but there are {len(candidates)} candidates"
+            )
+        elif not r.why:
+            problems.append(f"{r.uid}: say why sentence {r.pick} misleads")
+        else:
+            accepted.append((r, candidates[r.pick - 1]))
+    if problems:
+        raise ValueError(
+            "nothing applied; fix the sheet first:\n" + "\n".join(problems)
+        )
+
+    built = []
+    for r, sentence in accepted:
+        q = questions[r.uid]
+        schema = Database.from_dataset(ds, q.db_id).get_schema()
+        built.append(make_misleading(q, schema, sentence, r.why))
+        outcome.accepted.append(r.uid)
+    if built:
+        add_variants(ds, built, root)
+        mark_verified(ds, [f"{r.uid}:destructive" for r, _ in accepted], root)
+
+    uids = list(sample["uids"])
+    rejected_log = list(sample["rejected"])
+    _, by_db = _eligible_by_db(ds, variants, sample["seed"])
+    for uid, why in rejected:
+        rejected_log.append({"uid": uid, "why": why})
+        used = set(uids) | {e["uid"] for e in rejected_log}
+        nxt = next((u for u in by_db[questions[uid].db_id] if u not in used), None)
+        if nxt is None:
+            uids.remove(uid)
+        else:
+            uids[uids.index(uid)] = nxt
+        outcome.rejected.append(uid)
+        outcome.replacements[uid] = nxt
+    write_sample(ds.benchmark, sample["seed"], uids, rejected_log, root)
+
+    new = [u for u in outcome.replacements.values() if u]
+    if new:
+        n = 2
+        while (
+            path := review_sheet_path(ds.benchmark, root).with_name(
+                f"{ds.benchmark}-pilot-review-{n}.md"
+            )
+        ).exists():
+            n += 1
+        outcome.new_sheet = write_review_sheet(
+            ds, read_variants(ds.benchmark, root), new, descriptions, root, path
+        )
+    return outcome
 
 
 def _overlap_line(db_path: Path, table: str, column: str) -> str:
@@ -228,8 +451,9 @@ def pilot_variant_ids(
     *,
     dry_run: bool,
 ) -> list[str]:
-    """The variants to run, question by question. A real pilot run needs every variant present and verified (D9, D10);
-    a dry run takes what exists, so the harness can be timed before the review is done."""
+    """The variants to run, question by question. A real pilot run needs every variant present and each destructive one
+    verified by the review (D9). A misleading variant needs only to exist: whether it misleads is what the pilot tests
+    (D10, D19). A dry run takes what exists, so the harness can be timed before the review is done."""
     ids = [f"{u}:{c}" for u in uids for c in conditions]
     if dry_run:
         return [i for i in ids if i in variants]
@@ -238,7 +462,7 @@ def pilot_variant_ids(
         i
         for i in ids
         if i in variants
-        and variants[i].condition != "untouched"
+        and variants[i].condition == "destructive"
         and not variants[i].verified
     ]
     if missing or unverified:
@@ -250,39 +474,57 @@ def pilot_variant_ids(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """`python -m qweiry.pilot --setting answer-or-refuse`: run the pilot for one phrasing in one setting."""
+    """`python -m qweiry.pilot run --setting answer-or-refuse` runs the pilot for one phrasing in one setting;
+    `python -m qweiry.pilot review [sheet]` applies a filled review sheet."""
     import argparse
-    import json
 
     from qweiry import load
     from qweiry.descriptions import load_descriptions
-    from qweiry.model_client import OllamaClient
-    from qweiry.runner import RunSettings, run
-    from qweiry.variants import read_variants
 
     parser = argparse.ArgumentParser(prog="python -m qweiry.pilot")
-    parser.add_argument("--setting", required=True, choices=sorted(ALLOWED_ACTIONS))
-    parser.add_argument("--phrasing", default=HANI_V1.name, choices=sorted(PHRASINGS))
-    parser.add_argument("--conditions", default="untouched,destructive,misleading")
-    parser.add_argument("--model", default="qwen3:8b")  # D4
-    parser.add_argument(
+    sub = parser.add_subparsers(dest="command", required=True)
+    r = sub.add_parser("run", help="run the pilot for one phrasing in one setting")
+    r.add_argument("--setting", required=True, choices=sorted(ALLOWED_ACTIONS))
+    r.add_argument("--phrasing", default=HANI_V1.name, choices=sorted(PHRASINGS))
+    r.add_argument("--conditions", default="untouched,destructive,misleading")
+    r.add_argument("--model", default="qwen3:8b")  # D4
+    r.add_argument(
         "--no-think", action="store_true", help="thinking is on by default (D30)"
     )
-    parser.add_argument("--seed", type=int, default=7380)
-    parser.add_argument("--max-rounds", type=int, default=3)  # D8
-    parser.add_argument("--limit", type=int, help="run only the first N questions")
-    parser.add_argument(
+    r.add_argument("--seed", type=int, default=7380)
+    r.add_argument("--max-rounds", type=int, default=3)  # D8
+    r.add_argument("--limit", type=int, help="run only the first N questions")
+    r.add_argument(
         "--dry-run", action="store_true", help="allow unverified or missing variants"
     )
-    parser.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
+    r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-dry]")
+    v = sub.add_parser("review", help="apply a filled review sheet")
+    v.add_argument(
+        "sheet", nargs="?", help="default: data/variants/bird-pilot-review.md"
+    )
     args = parser.parse_args(argv)
 
     ds = load("bird")
+    descriptions = load_descriptions()
+    if args.command == "review":
+        sheet = Path(args.sheet) if args.sheet else review_sheet_path("bird")
+        out = apply_review(ds, sheet, descriptions=descriptions)
+        print(
+            f"accepted {len(out.accepted)}, rejected {len(out.rejected)}, left empty {len(out.incomplete)}"
+        )
+        for old_uid, new_uid in out.replacements.items():
+            print(
+                f"  {old_uid} replaced by {new_uid or 'nothing (no question left in its database)'}"
+            )
+        if out.new_sheet:
+            print(f"review the replacements in {out.new_sheet}")
+        return
+
+    from qweiry.model_client import OllamaClient
+    from qweiry.runner import RunSettings, run
+
     variants = read_variants("bird")
-    sample = json.loads(
-        variants_path("bird").with_name("bird-pilot-sample.json").read_text()
-    )
-    uids = sample["uids"][: args.limit]
+    uids = read_sample("bird")["uids"][: args.limit]
     ids = pilot_variant_ids(
         variants, uids, tuple(args.conditions.split(",")), dry_run=args.dry_run
     )
@@ -300,7 +542,7 @@ def main(argv: list[str] | None = None) -> None:
         template,
         client,
         RunSettings(run_id=run_id),
-        descriptions=load_descriptions(),
+        descriptions=descriptions,
     )
     print(f"{run_id}: ran {n} item(s) of {len(ids)}; results/{run_id}.jsonl")
 

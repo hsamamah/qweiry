@@ -180,8 +180,11 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   pilot question; none are built yet. The recipe is D10's (remove the evidence that defines a metric or a value); the
   row's wording ("a wrong join path") predates it. `pilot_sample` picks the 20 pilot questions (a seeded round-robin
   over the databases, among questions with a destructive variant and a misleading candidate: 798 of 1,308 on BIRD),
-  `write_review_sheet` writes the review sheet under `data/`, and `add_variants` / `mark_verified` (`variants.py`)
-  store the hand-built records and the review's verdicts.
+  `write_review_sheet` writes the review sheet under `data/`, and `python -m qweiry.pilot review` (`apply_review`)
+  reads it back: it builds the picked misleading variants, marks the verified destructive ones (`add_variants`,
+  `mark_verified` in `variants.py`), and replaces each rejected question with the next one from the same database,
+  writing a new sheet for the replacements. Every answer is checked before anything is written. A misleading variant
+  is not marked verified by the review: whether it misleads is what the pilot tests (D10, D19).
 - **T10** is `src/qweiry/agent_view.py`, built by Amanpreet (PR #5): `apply_variant(question, schema, ops)` returns an
   `AgentView` (the edited schema, the evidence and the hidden columns together), so the prompt and `run_sql` cannot
   disagree about what is hidden. It never touches the database file, refuses to drop a key column, and removes a
@@ -212,7 +215,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   an `abstain` or an `ask` ends the item. `run` writes one record per item through `ResultsWriter`, skips items already
   written (T14), leaves `outcome` None, and stores in `meta` every message sent, the settings, the model and server
   details and the git commit (D7). One run is one phrasing in one setting. Tested end to end with `FakeClient`,
-  including scoring the records it writes. `python -m qweiry.pilot --setting <setting>` runs the pilot for one phrasing
+  including scoring the records it writes. `python -m qweiry.pilot run --setting <setting>` runs the pilot for one phrasing
   in one setting; it refuses missing or unverified variants unless `--dry-run`. Not done: a real-model dry run.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
   already written; `runner.run` uses `completed_keys` to resume.

@@ -11,12 +11,16 @@ from qweiry.gold import build_gold
 from qweiry.models import Dataset, Question
 from qweiry.pilot import (
     _overlap_line,
+    apply_review,
     make_misleading,
     misleading_candidates,
     pilot_sample,
     pilot_variant_ids,
+    read_review,
+    read_sample,
     review_sheet_path,
     write_review_sheet,
+    write_sample,
 )
 from qweiry.variants import add_variants, build_variants, mark_verified, read_variants
 
@@ -179,6 +183,105 @@ def test_a_real_run_needs_every_variant_present_and_verified(built, tmp_path):
         [make_misleading(question(0), schema, "good means rating > 4", "r")],
         tmp_path,
     )
-    mark_verified(ds, ["toy:0:destructive", "toy:0:misleading"], tmp_path)
+    mark_verified(
+        ds, ["toy:0:destructive"], tmp_path
+    )  # misleading: the pilot tests it (D10, D19)
     ready = read_variants("toy", tmp_path)
     assert len(pilot_variant_ids(ready, ["toy:0"], conds, dry_run=False)) == 3
+
+
+# --- applying a filled review sheet ------------------------------------------------------------------------------
+
+
+def fill(path, answers):
+    """Write `answers[uid] = (verdict line, pick line)` into a sheet, the way Hani would."""
+    out, uid = [], None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            uid = line.split("`")[1]
+        if line.startswith("**Destructive verdict:**") and uid in answers:
+            line = "**Destructive verdict:** " + answers[uid][0]
+        if line.startswith("**Misleading pick:**") and uid in answers:
+            line = "**Misleading pick:** " + answers[uid][1]
+        out.append(line)
+    path.write_text("\n".join(out), encoding="utf-8")
+
+
+@pytest.fixture
+def sheet(built, tmp_path):
+    ds, variants = built
+    uids = pilot_sample(ds, variants, n=2, seed=1)
+    write_sample("toy", 1, uids, root=tmp_path)
+    return ds, uids, write_review_sheet(ds, variants, uids, root=tmp_path)
+
+
+def test_read_review_parses_each_answer_form(sheet):
+    _, uids, path = sheet
+    fill(
+        path,
+        {
+            uids[0]: ("verified", "1 the obvious guess uses rating >= 4"),
+            uids[1]: ("reject towns.name", "none"),
+        },
+    )
+    a, b = read_review(path)
+    assert (a.verdict, a.pick, a.why) == (
+        "verified",
+        1,
+        "the obvious guess uses rating >= 4",
+    )
+    assert (b.verdict, b.verdict_note, b.pick) == ("reject", "towns.name", "none")
+
+
+def test_a_malformed_answer_raises(sheet):
+    _, uids, path = sheet
+    fill(path, {uids[0]: ("maybe", "1 x")})
+    with pytest.raises(ValueError, match="verified' or 'reject"):
+        read_review(path)
+
+
+def test_apply_review_builds_verifies_and_replaces(sheet, tmp_path):
+    ds, uids, path = sheet
+    keep, drop = uids
+    fill(
+        path,
+        {
+            keep: ("verified", "1 the obvious guess"),
+            drop: ("reject other route", "none"),
+        },
+    )
+    out = apply_review(ds, path, root=tmp_path)
+    assert out.accepted == [keep] and out.rejected == [drop] and not out.incomplete
+    stored = read_variants("toy", tmp_path)
+    assert stored[f"{keep}:destructive"].verified
+    assert stored[f"{keep}:misleading"].mutation_ops == [
+        {"op": "redact_evidence", "text": "good means rating > 4"}
+    ]
+    assert stored[f"{keep}:misleading"].rationale == "the obvious guess"
+    sample = read_sample("toy", tmp_path)
+    new = out.replacements[drop]
+    assert sample["uids"] == [keep, new] or sample["uids"] == [new, keep]
+    assert sample["rejected"] == [
+        {"uid": drop, "why": "destructive rejected: other route"}
+    ]
+    assert new is None or out.new_sheet.exists()
+    assert (
+        apply_review(ds, path, root=tmp_path).rejected == []
+    )  # running it again changes nothing more
+
+
+def test_nothing_is_applied_when_one_answer_is_wrong(sheet, tmp_path):
+    ds, uids, path = sheet
+    fill(
+        path, {uids[0]: ("verified", "9 out of range"), uids[1]: ("verified", "1 fine")}
+    )
+    with pytest.raises(ValueError, match="nothing applied"):
+        apply_review(ds, path, root=tmp_path)
+    assert not any(v.verified for v in read_variants("toy", tmp_path).values())
+
+
+def test_an_empty_line_leaves_the_question_for_later(sheet, tmp_path):
+    ds, uids, path = sheet
+    fill(path, {uids[0]: ("verified", "")})
+    out = apply_review(ds, path, root=tmp_path)
+    assert set(out.incomplete) == set(uids) and not out.accepted
