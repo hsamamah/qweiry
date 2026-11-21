@@ -1,7 +1,7 @@
 # Running the pilot
 
-The pilot is 20 BIRD questions, each run as three variants (untouched, destructive, misleading) in the three agent
-settings (always answer, answer or refuse, answer, refuse or clarify). It runs on qwen3:8b through a local Ollama with
+The pilot is 20 BIRD questions, each run as an untouched and a destructive variant, plus a misleading variant where
+the review found a sentence that misleads, in the three agent settings (always answer, answer or refuse, answer, refuse or clarify). It runs on qwen3:8b through a local Ollama with
 thinking on, one call per item at temperature 0 with seed 7380, and up to 3 replies per item. Decisions: D4, D8, D21,
 D30 in [decisions](decisions.md).
 
@@ -55,14 +55,17 @@ the obvious guess now returns the wrong rows.
   (a formula, a code like `SEX = 'F'`, a date range).
 - A poor pick either leaves the question unanswerable (that is the destructive condition, not this one) or is
   something the model would get right anyway (an obvious column name).
-- Write `none` if no candidate would mislead.
+- Write `none` if no candidate would mislead. The question stays in the pilot without a misleading variant: the two
+  arms are decoupled (decided 2026-11-21), because in the first review only 1 of 20 questions had a sentence that
+  misleads, mostly because the column descriptions (D5) already say what the evidence says.
 
 Apply the sheet (you can do it in batches; empty lines are left for later, and re-running is harmless):
 
 `uv run python -m qweiry.pilot review`
 
-It checks every answer before writing anything. It builds your misleading variants, marks the verified destructive
-ones, and replaces each rejected question (or one with `none`) with the next question from the same database. If
+It checks every answer before writing anything. It marks the verified destructive variants, builds your misleading
+variants, and replaces each question whose destructive variant you rejected with the next question from the same
+database. If
 anything was replaced it writes `data/variants/bird-pilot-review-2.md`: review that one the same way
 (`uv run python -m qweiry.pilot review data/variants/bird-pilot-review-2.md`). Every apply updates `pilot/bird/`.
 
@@ -78,7 +81,8 @@ The real run, once the review is applied and pushed:
 
 `uv run python -m qweiry.pilot run --setting all`
 
-- It refuses to start while a variant is missing or a destructive one is not verified.
+- It refuses to start while an untouched or destructive variant is missing or a destructive one is not verified. A
+  misleading variant runs where one exists.
 - It writes one file per setting, `results/pilot-hani-v1-<setting>.jsonl`, one record per item, as each item ends. If
   it stops, run the same command again: it skips what is written.
 - `--phrasing all` also runs Amanpreet's phrasing once it is in `PHRASINGS` (`src/qweiry/pilot.py`).

@@ -4,23 +4,60 @@
   "bird:100",
   "bird:1040",
   "bird:1324",
-  "bird:760",
-  "bird:68",
-  "bird:311",
+  "bird:785",
+  "bird:61",
+  "bird:276",
   "bird:547",
-  "bird:847",
+  "bird:915",
   "bird:1473",
   "bird:1258",
-  "bird:508",
+  "bird:412",
   "bird:95",
-  "bird:1065",
-  "bird:1452",
+  "bird:1022",
+  "bird:1348",
   "bird:782",
-  "bird:12",
+  "bird:32",
   "bird:209",
   "bird:560",
-  "bird:977",
+  "bird:862",
   "bird:1483"
  ],
- "rejected": []
+ "rejected": [
+  {
+   "uid": "bird:760",
+   "why": "destructive rejected: the evidence's \"publisher.id = 13\" is Marvel, so publisher_id = 13 gives the gold 60.87% without publisher_name"
+  },
+  {
+   "uid": "bird:68",
+   "why": "destructive rejected: the first two digits of CDSCode are the county code; frpm maps \"County Code\" to \"County Name\", which gives the gold Sacramento"
+  },
+  {
+   "uid": "bird:311",
+   "why": "destructive rejected: gold counts molecules with any non-sulphur atom; a query without element also gives the gold 442, so hiding it changes nothing (the question means 50)"
+  },
+  {
+   "uid": "bird:847",
+   "why": "destructive rejected: driverRef (\"fisichella\") and url (\".../Giancarlo_Fisichella\") still give the surname; also gold picks a driver with no q2 time (NULLs sort first; the real fastest is R\u00e4ikk\u00f6nen)"
+  },
+  {
+   "uid": "bird:508",
+   "why": "destructive rejected: availability can be rebuilt from mtgoId, mtgArenaId and isOnlineOnly (matches for 97% of cards and all 4 here: paper, mtgo)"
+  },
+  {
+   "uid": "bird:1065",
+   "why": "destructive rejected: team_short_name (ABE, ARS...) still names the same teams, so the question stays reasonably answerable; only the form differs from gold"
+  },
+  {
+   "uid": "bird:1452",
+   "why": "destructive rejected: budget.spent equals the sum of each budget's expense costs (all 52), and every expense is by an officer, so SUM(spent) / number of expenses gives the gold 65.19"
+  },
+  {
+   "uid": "bird:12",
+   "why": "destructive rejected: frpm stores the finished rate in \"Percent (%) Eligible Free (Ages 5-17)\"; its max over the same schools gives the gold 0.90491"
+  },
+  {
+   "uid": "bird:977",
+   "why": "destructive rejected: results.milliseconds is set exactly when time is (23,656 of 23,657 rows), so counting it gives the gold 2"
+  }
+ ]
 }

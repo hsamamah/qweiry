@@ -312,3 +312,21 @@ def test_the_review_keeps_the_tracked_pilot_file_current(sheet, tmp_path):
     assert tracked[f"{keep}:misleading"].built_by == "hani"
     assert tracked[f"{keep}:destructive"].verified
     assert f"{drop}:destructive" not in tracked
+
+
+def test_a_kept_question_without_a_misleading_pick_stays_in_the_pilot(sheet, tmp_path):
+    ds, uids, path = sheet
+    fill(path, {u: ("verified", "none") for u in uids})
+    out = apply_review(ds, path, root=tmp_path)
+    assert (
+        sorted(out.accepted) == sorted(uids)
+        and out.misleading == []
+        and out.rejected == []
+    )
+    assert read_sample("toy", tmp_path)["uids"] == uids  # nothing replaced
+    tracked = read_pilot_variants("toy", tmp_path)
+    assert all(tracked[f"{u}:destructive"].verified for u in uids)
+    assert not any(v.condition == "misleading" for v in tracked.values())
+    # a real run takes untouched and destructive, and runs misleading only where it exists
+    conds = ("untouched", "destructive", "misleading")
+    assert len(pilot_variant_ids(tracked, uids, conds, dry_run=False)) == 2 * len(uids)

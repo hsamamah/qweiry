@@ -227,8 +227,8 @@ def write_review_sheet(
             "followed by the other route.\n"
             "- **Misleading pick:** the number of the sentence to remove followed by why it misleads (D10), or `none` "
             "if no candidate would mislead.\n\n"
-            "A rejected question, or one with no misleading pick, is replaced by the next question from the same "
-            "database. The *columns holding the same values* line is a hint only: other text columns that contain at "
+            "A question whose destructive variant is rejected is replaced by the next question from the same database; "
+            "one kept with misleading pick `none` stays in the pilot without a misleading variant. The *columns holding the same values* line is a hint only: other text columns that contain at "
             "least half of the hidden column's distinct text values. A match is not a finding, and no match does not "
             "rule out another route.\n"
         ),
@@ -343,9 +343,10 @@ def _parse(uid: str, verdict_line: str, pick_line: str) -> Review:
 
 @dataclass
 class ReviewOutcome:
-    accepted: list[str] = field(
-        default_factory=list
-    )  # destructive verified and misleading built
+    # destructive verified: the question stays in the pilot
+    accepted: list[str] = field(default_factory=list)
+    # of those, the ones that got a misleading variant
+    misleading: list[str] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)
     replacements: dict[str, str | None] = field(
         default_factory=dict
@@ -363,8 +364,11 @@ def apply_review(
     descriptions: dict[str, dict[tuple[str, str], Description]] | None = None,
     root: Path | str | None = None,
 ) -> ReviewOutcome:
-    """Apply a filled sheet: build the picked misleading variants, mark verified destructive variants, and replace
-    rejected questions. Every answer is checked before anything is written, so a mistake on the sheet changes nothing.
+    """Apply a filled sheet: mark verified destructive variants, build the picked misleading variants, and replace
+    questions whose destructive variant was rejected. A question kept with misleading pick `none` stays in the pilot
+    without a misleading variant: the two arms are decoupled (Hani, 2026-11-21), because a misleading sentence turned
+    up for only 1 of the first 20 questions, mostly because the column descriptions (D5) already say what the evidence
+    says. Every answer is checked before anything is written, so a mistake on the sheet changes nothing.
 
     Running it again on the same sheet is harmless: an accepted question is applied the same way again, and a question
     already replaced is skipped.
@@ -373,7 +377,9 @@ def apply_review(
     variants = read_variants(ds.benchmark, root)
     questions = {q.uid: q for q in ds.questions}
     outcome = ReviewOutcome()
-    accepted: list[tuple[Review, str]] = []
+    accepted: list[
+        tuple[Review, str | None]
+    ] = []  # (review, sentence to remove or None)
     rejected: list[tuple[str, str]] = []
     problems: list[str] = []
     for r in read_review(sheet):
@@ -388,7 +394,7 @@ def apply_review(
             )
             continue
         if r.pick == "none":
-            rejected.append((r.uid, "no misleading candidate misleads"))
+            accepted.append((r, None))
             continue
         candidates = misleading_candidates(questions[r.uid])
         if not 1 <= r.pick <= len(candidates):
@@ -406,12 +412,16 @@ def apply_review(
 
     built = []
     for r, sentence in accepted:
+        outcome.accepted.append(r.uid)
+        if sentence is None:
+            continue
         q = questions[r.uid]
         schema = Database.from_dataset(ds, q.db_id).get_schema()
         built.append(make_misleading(q, schema, sentence, r.why))
-        outcome.accepted.append(r.uid)
+        outcome.misleading.append(r.uid)
     if built:
         add_variants(ds, built, root)
+    if accepted:
         mark_verified(ds, [f"{r.uid}:destructive" for r, _ in accepted], root)
 
     uids = list(sample["uids"])
@@ -502,11 +512,13 @@ def pilot_variant_ids(
     dry_run: bool,
 ) -> list[str]:
     """The variants to run, question by question. A real pilot run needs every variant present and each destructive one
-    verified by the review (D9). A misleading variant needs only to exist: whether it misleads is what the pilot tests
-    (D10, D19). A dry run takes what exists, so the harness can be timed before the review is done."""
+    verified by the review (D9). A misleading variant is run where one exists and is never required: the review keeps a
+    question without one when no sentence misleads, and whether a built one misleads is what the pilot tests (D10, D19). A dry run takes what exists, so the harness can be timed before the review is done."""
     ids = [f"{u}:{c}" for u in uids for c in conditions]
     if dry_run:
         return [i for i in ids if i in variants]
+    # A misleading variant exists only where the review found a sentence that misleads (the arms are decoupled).
+    ids = [i for i in ids if i in variants or not i.endswith(":misleading")]
     missing = [i for i in ids if i not in variants]
     unverified = [
         i
@@ -579,7 +591,8 @@ def main(argv: list[str] | None = None) -> None:
         sheet = Path(args.sheet) if args.sheet else review_sheet_path("bird")
         out = apply_review(ds, sheet, descriptions=descriptions)
         print(
-            f"accepted {len(out.accepted)}, rejected {len(out.rejected)}, left empty {len(out.incomplete)}"
+            f"kept {len(out.accepted)} ({len(out.misleading)} with a misleading variant), "
+            f"replaced {len(out.rejected)}, left empty {len(out.incomplete)}"
         )
         for old_uid, new_uid in out.replacements.items():
             print(
