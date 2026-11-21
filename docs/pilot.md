@@ -115,9 +115,9 @@ The real run, once the review is applied and pushed:
   add another to `PHRASINGS` in `src/qweiry/pilot.py`.
 - On a second machine, add `--tag <machine>` so the two sets never mix.
 
-Timing: in the 2026-11-21 CPU dry run (temperature 0, one question) a call took about 3.8 minutes with `hani-v1` and
-2.3 with `hani-formal-v1`, and an item about 1.1 calls: about 15 hours for both phrasings. The short test measures it
-again with the new sampling; the long test measures the GPU.
+Timing: in the 2026-11-21 short test on a CPU (temperature 0.6, `bird:1473` only) a call took about 3 minutes with
+either phrasing and every item took one call, so the full pilot (246 items) is about 12 hours on a CPU; questions with
+bigger prompts or more rounds take longer. The long test measures the GPU.
 
 ## 4. Read the results
 
