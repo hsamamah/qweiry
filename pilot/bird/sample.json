@@ -5,7 +5,7 @@
   "bird:1040",
   "bird:1324",
   "bird:785",
-  "bird:61",
+  "bird:63",
   "bird:276",
   "bird:547",
   "bird:915",
@@ -14,12 +14,12 @@
   "bird:412",
   "bird:95",
   "bird:1022",
-  "bird:1348",
+  "bird:1411",
   "bird:782",
-  "bird:32",
+  "bird:60",
   "bird:209",
   "bird:560",
-  "bird:862",
+  "bird:910",
   "bird:1483"
  ],
  "rejected": [
@@ -58,6 +58,46 @@
   {
    "uid": "bird:977",
    "why": "destructive rejected: results.milliseconds is set exactly when time is (23,656 of 23,657 rows), so counting it gives the gold 2"
+  },
+  {
+   "uid": "bird:61",
+   "why": "destructive rejected: schools.CharterNum, schools.FundingType and frpm.\"Charter School (Y/N)\" each still mark charters and give the gold 3"
+  },
+  {
+   "uid": "bird:1348",
+   "why": "destructive rejected: remaining = amount - spent for all 52 budgets, so amount - spent < 0 gives the gold 1"
+  },
+  {
+   "uid": "bird:32",
+   "why": "destructive rejected: frpm.\"Percent (%) Eligible FRPM (K-12)\" stores the finished rate and gives the same 5 values as gold"
+  },
+  {
+   "uid": "bird:862",
+   "why": "destructive rejected: races.url (.../2007_Bahrain_Grand_Prix) and the circuit's country both identify the race and give the gold 12"
+  },
+  {
+   "uid": "bird:47",
+   "why": "destructive rejected: the first two digits of CDSCode are the county code; frpm maps \"County Code\" to \"County Name\", which gives the gold 1.4167"
+  },
+  {
+   "uid": "bird:1332",
+   "why": "destructive rejected: the Food budget is identifiable from its expenses (Pizza / Water, chips, cookies vs Posters), giving the gold spent 101.94"
+  },
+  {
+   "uid": "bird:928",
+   "why": "destructive rejected: drivers.url (.../Fernando_Alonso) still gives the forename; driverRef and surname are untouched"
+  },
+  {
+   "uid": "bird:48",
+   "why": "destructive rejected: the first two digits of CDSCode are the county code; frpm maps \"County Code\" to \"County Name\", which gives the gold 0.5714"
+  },
+  {
+   "uid": "bird:1445",
+   "why": "destructive rejected: member.email is first.last@lpu.edu, so the first names are still there (32 of 33 members)"
+  },
+  {
+   "uid": "bird:944",
+   "why": "destructive rejected: races.url (.../2008_Australian_Grand_Prix) still identifies the race (and it is round 1 of 2008)"
   }
  ]
 }

@@ -176,8 +176,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   variants against 9.7% of untouched (28% against 10% before the D6 rule).
 - **T17** is `in progress`: `src/qweiry/pilot.py` lists the evidence sentences a misleading variant could remove
   (`misleading_candidates`: a sentence that defines something, occurs once, and is not the only one, so no variant
-  shows "Evidence: none"), and `make_misleading` builds the record, `built_by="hani"`. Hani picks one sentence per
-  pilot question; none are built yet. The recipe is D10's (remove the evidence that defines a metric or a value); the
+  shows "Evidence: none"), and `make_misleading` builds the record, `built_by="hani"`. Hani reviewed the pilot
+  questions on 2026-11-21: only `bird:1473` got a misleading variant, and the arms are now decoupled (D10). The recipe is D10's (remove the evidence that defines a metric or a value); the
   row's wording ("a wrong join path") predates it. `pilot_sample` picks the 20 pilot questions (a seeded round-robin
   over the databases, among questions with a destructive variant and a misleading candidate: 798 of 1,308 on BIRD),
   `write_review_sheet` writes the review sheet under `data/`, and `python -m qweiry.pilot review` (`apply_review`)
