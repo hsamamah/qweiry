@@ -101,7 +101,8 @@ Send back `results/pilot-*-gpu.jsonl`, `results/pilot-report-gpu.md` and the `ol
 same command again: it carries on where it stopped.
 
 On a laptop, close the browser and other large programs first: in the 2026-11-21 dry run the system ran out of memory
-and killed Ollama once (the client retried, and the report counts retried calls).
+and killed Ollama; overnight it happened 15 times, each time recovered by the client's retries (the report counts
+retried calls).
 
 The real run, once the review is applied and pushed:
 
@@ -115,9 +116,8 @@ The real run, once the review is applied and pushed:
   add another to `PHRASINGS` in `src/qweiry/pilot.py`.
 - On a second machine, add `--tag <machine>` so the two sets never mix.
 
-Timing: in the 2026-11-21 short test on a CPU (temperature 0.6, `bird:1473` only) a call took about 3 minutes with
-either phrasing and every item took one call, so the full pilot (246 items) is about 12 hours on a CPU; questions with
-bigger prompts or more rounds take longer. The long test measures the GPU.
+Timing: the 2026-11-21 overnight test ran the full pilot (246 items) on a CPU in 10.3 hours, about 2.3 minutes per
+call and 1.1 calls per item. The long test measures the GPU. What each test run found: [pilot runs](pilot-runs.md).
 
 ## 4. Read the results
 

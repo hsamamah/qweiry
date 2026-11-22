@@ -141,3 +141,17 @@ def test_fake_client_replies_in_order_and_keeps_what_it_was_sent():
     assert fake.calls == [MESSAGES, MESSAGES]
     with pytest.raises(RuntimeError):
         fake.complete(MESSAGES)
+
+
+def test_the_waits_outlast_an_ollama_restart():
+    waits = []
+    server = FakeServer(
+        http_error(500), ConnectionError(), ConnectionError(), CHAT_REPLY
+    )
+    c = OllamaClient(
+        model="qwen3:8b", seed=7380, transport=server, sleep=waits.append
+    ).complete(MESSAGES)
+    assert c.attempts == 4 and waits == [2, 4, 8]
+    assert (
+        sum(2**a for a in range(1, OllamaClient.retries + 1)) >= 60
+    )  # Ollama restarts in about 5-10 s

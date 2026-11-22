@@ -86,7 +86,7 @@ class OllamaClient:
     think: bool | None = None
     host: str = "http://localhost:11434"
     timeout_s: float = 300.0
-    retries: int = 3  # extra attempts after a server error
+    retries: int = 6  # extra attempts after a server error: Ollama killed for memory restarts in about 5-10 s
     transport: Transport = _http_json  # replaced in tests
     sleep: Callable[[float], None] = time.sleep  # replaced in tests
     _described: dict[str, Any] | None = field(default=None, init=False, repr=False)
@@ -122,7 +122,7 @@ class OllamaClient:
             except urllib.error.URLError, TimeoutError, ConnectionError:
                 if attempt > self.retries:
                     raise
-            self.sleep(2 ** (attempt - 1))  # 1 s, 2 s, 4 s
+            self.sleep(2**attempt)  # 2, 4, 8, 16, 32, 64 s: about 2 minutes in all
         message = data.get("message", {})
         return Completion(
             text=message.get("content", ""),
