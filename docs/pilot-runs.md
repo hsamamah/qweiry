@@ -52,4 +52,10 @@ before giving up (6 retries at 2 to 64 s, was 3 at 1 to 4 s).
 
 ## 2026-11-22 bigger model (Hani, CPU, tag `cpu-14b`)
 
-The same overnight test with qwen3:14b. Started 2026-11-22; results to follow.
+The same overnight test with qwen3:14b, started 10:03 and paused at 17:35 with no item written. The model took 12 GB
+of the 15 GB, and with the rest of the machine the system was swapping: each call generated about 760 tokens in 30
+minutes (about 0.4 tokens a second, against about 9 for qwen3:8b) and hit the client's 30-minute timeout, 15 times in a
+row on the first item. qwen3:14b does not run usefully on this machine; it needs the GPU (Amanpreet's long test).
+
+The client also retries a timed-out call, up to 6 times: right for a server that restarts, but here it repeated a call
+that could not finish, 3.5 hours per item before the restart loop took over.
