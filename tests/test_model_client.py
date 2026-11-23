@@ -155,3 +155,11 @@ def test_the_waits_outlast_an_ollama_restart():
     assert (
         sum(2**a for a in range(1, OllamaClient.retries + 1)) >= 60
     )  # Ollama restarts in about 5-10 s
+
+
+def test_a_timed_out_call_is_not_retried():
+    for error in (TimeoutError(), urllib.error.URLError(TimeoutError())):
+        server = FakeServer(error, CHAT_REPLY)
+        with pytest.raises(type(error)):
+            client(server).complete(MESSAGES)
+        assert len(server.requests) == 1

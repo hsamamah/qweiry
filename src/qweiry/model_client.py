@@ -8,7 +8,8 @@ reason, token usage and every setting sent (D4, D7). Nothing is categorised here
 * `FakeClient` returns scripted replies, so tests and runner checks need no model and no network.
 
 Retries cover a server that is unreachable or failing (a connection error or an HTTP 5xx), never a reply the model
-gave: a bad reply is data, not a failure to retry.
+gave: a bad reply is data, not a failure to retry. A call that times out is not retried either: it was too slow, and
+the same call would be again.
 """
 
 from __future__ import annotations
@@ -119,8 +120,13 @@ class OllamaClient:
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt > self.retries:
                     raise  # a 4xx (unknown model, bad field) will not fix itself
-            except urllib.error.URLError, TimeoutError, ConnectionError:
-                if attempt > self.retries:
+            except TimeoutError:
+                raise  # the call ran out of time: the same call would too (2026-11-22, qwen3:14b retried for 3.5 h)
+            except (urllib.error.URLError, ConnectionError) as e:
+                if (
+                    isinstance(getattr(e, "reason", None), TimeoutError)
+                    or attempt > self.retries
+                ):
                     raise
             self.sleep(2**attempt)  # 2, 4, 8, 16, 32, 64 s: about 2 minutes in all
         message = data.get("message", {})
