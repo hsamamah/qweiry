@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from qweiry.database import Database
-from qweiry.gold import build_gold
+from qweiry.gold import build_gold, read_gold
 from qweiry.models import Dataset, Question
 from qweiry.pilot import (
     QWEN3_SAMPLING,
@@ -24,9 +24,11 @@ from qweiry.pilot import (
     read_sample,
     review_sheet_path,
     run_name,
+    ship_results,
     write_review_sheet,
     write_sample,
 )
+from qweiry.results import Record, ResultsWriter, read_results
 from qweiry.variants import add_variants, build_variants, mark_verified, read_variants
 
 DDL = """
@@ -363,3 +365,31 @@ def test_thinking_never_samples_greedily():
     assert (
         QWEN3_SAMPLING[True]["temperature"] > 0
     )  # Qwen: no greedy decoding with thinking on
+
+
+# --- shipping results with the code ------------------------------------------------------------------------------
+
+
+def test_shipped_runs_and_gold_read_back_without_the_data_directory(sheet, tmp_path):
+    _, uids, _ = sheet
+    run_id = "pilot-hani-v1-always-answer-cpu"
+    with ResultsWriter(run_id, tmp_path) as w:
+        w.append(
+            Record(
+                run_id=run_id,
+                benchmark="toy",
+                uid=uids[0],
+                variant="untouched",
+                prompt_version="hani-v1/always-answer",
+                model="m",
+                rounds=[],
+            )
+        )
+    target = ship_results("toy", [run_id], root=tmp_path, data_root=tmp_path)
+    assert target == tmp_path / "pilot" / "toy"
+    assert [r.uid for r in read_results(run_id, target).records] == [uids[0]]
+    assert set(read_gold("toy", target)) == set(
+        uids
+    )  # only the sample's gold rows travel
+    with pytest.raises(FileNotFoundError):
+        ship_results("toy", ["pilot-missing"], root=tmp_path, data_root=tmp_path)

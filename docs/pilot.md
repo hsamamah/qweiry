@@ -11,7 +11,9 @@ D30 in [decisions](decisions.md).
 The pilot's exact inputs are tracked in git, in `pilot/bird/`:
 
 - `sample.json`: the seed, the 20 question ids, and every question rejected in the review with the reason;
-- `variants.jsonl`: the variants of those 20 questions that `pilot run` runs.
+- `variants.jsonl`: the variants of those 20 questions that `pilot run` runs;
+- `results/` and `gold/bird.jsonl`: finished runs and the gold rows of their questions, so the report rebuilds from
+  git alone (see step 4).
 
 Everything else (BIRD itself, the gold cache, results) lives in `data/` and `results/`, which are gitignored.
 
@@ -120,6 +122,10 @@ Timing: the 2026-11-21 overnight test ran the full pilot (246 items) on a CPU in
 call and 1.1 calls per item. The long test measures the GPU. What each test run found: [pilot runs](pilot-runs.md).
 
 ## 4. Read the results
+
+**Without BIRD or Ollama:** `uv run python -m qweiry.pilot report --shipped --tag cpu` rebuilds the report of the
+overnight run from the files tracked in `pilot/bird/`. To add a finished run there, run
+`uv run python -m qweiry.pilot ship --tag <tag>` and commit `pilot/bird/`.
 
 **Report:** `uv run python -m qweiry.pilot report` writes `results/pilot-report.md` (add `--dry` for the dry run). It
 shows the outcomes per setting and condition, the unnecessary refusals (D17), what the agent did on destructive

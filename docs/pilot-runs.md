@@ -26,7 +26,8 @@ Results in `results/old-dry-temp0/`.
 ## 2026-11-21/22 overnight test (Hani, CPU, tag `cpu`)
 
 The whole pilot: 20 questions, 41 variants, 3 settings, 2 phrasings, qwen3:8b at temperature 0.6. 246 items, 273
-calls, 10.3 hours (mean call 135 s, median 97 s, 1.11 calls per item). Report: `results/pilot-report-cpu.md`.
+calls, 10.3 hours (mean call 135 s, median 97 s, 1.11 calls per item). The runs are tracked in `pilot/bird/results/`;
+`pilot report --shipped --tag cpu` rebuilds the report.
 
 Outcomes (each cell is one phrasing and setting, 20 questions):
 

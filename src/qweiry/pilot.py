@@ -169,6 +169,39 @@ def export_pilot(ds: Dataset, root: Path | str | None = None) -> Path:
     return path
 
 
+def ship_results(
+    benchmark: str,
+    run_ids: list[str],
+    *,
+    root: Path | str | None = None,
+    data_root: Path | str | None = None,
+) -> Path:
+    """Copy finished runs into the tracked `pilot/<benchmark>/`, so the report rebuilds from git alone (decided by
+    Hani, 2026-11-23): `results/<run_id>.jsonl` for each run, and `gold/<benchmark>.jsonl` with the gold rows of
+    every question the runs or the sample hold. Both follow the layout `read_results` and `read_gold` already read
+    under a `root`, so `pilot report --shipped` reads them with `root=pilot_dir(...)`. `root` is the repo root and
+    `data_root` the data directory (tests replace both)."""
+    from qweiry.gold import read_gold, write_gold
+    from qweiry.results import read_results, results_path
+
+    target = pilot_dir(benchmark, root)
+    uids = set(read_sample(benchmark, root)["uids"])
+    for run_id in run_ids:
+        source = results_path(run_id, root)
+        if not source.exists():
+            raise FileNotFoundError(f"no results for {run_id}: {source}")
+        uids |= {r.uid for r in read_results(run_id, root).records}
+        dest = results_path(run_id, target)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(source.read_bytes())
+    gold = read_gold(benchmark, data_root)
+    missing = sorted(uids - gold.keys())
+    if missing:
+        raise KeyError(f"no gold rows for {missing}; build the gold cache first")
+    write_gold(benchmark, {u: gold[u] for u in sorted(uids)}, target)
+    return target
+
+
 def read_pilot_variants(
     benchmark: str, root: Path | str | None = None
 ) -> dict[str, Variant]:
@@ -618,8 +651,15 @@ def main(argv: list[str] | None = None) -> None:
     for name, text in (
         ("report", "score the pilot runs and write results/pilot-report.md"),
         ("labels", "write the blind refusal-labelling sheets (D15)"),
+        ("ship", "copy finished runs and their gold rows into the tracked pilot/bird/"),
     ):
         c = sub.add_parser(name, help=text)
+        if name != "ship":
+            c.add_argument(
+                "--shipped",
+                action="store_true",
+                help="read the runs and gold rows tracked in pilot/bird/ (no BIRD download, no Ollama)",
+            )
         c.add_argument(
             "run_ids", nargs="*", help="default: every pilot run in results/"
         )
@@ -634,10 +674,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    ds = load("bird")
-    if args.command in ("report", "labels", "agreement"):
-        _report_commands(args, ds)
+    if args.command in ("report", "labels", "agreement", "ship"):
+        _report_commands(args)
         return
+    ds = load("bird")
     descriptions = load_descriptions()
     if args.command == "review":
         sheet = Path(args.sheet) if args.sheet else review_sheet_path("bird")
@@ -711,7 +751,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"done in {(time.monotonic() - start) / 60:.0f} min")
 
 
-def _report_commands(args, ds: Dataset) -> None:
+def _report_commands(args) -> None:
+    from qweiry import load
     from qweiry.gold import read_gold
     from qweiry.report import (
         agreement,
@@ -742,19 +783,30 @@ def _report_commands(args, ds: Dataset) -> None:
             )
         return
 
+    # --shipped reads the tracked copies in pilot/bird/ (same layout: results/ and gold/ under one root)
+    source = pilot_dir("bird") if getattr(args, "shipped", False) else None
+    runs_dir = results_path("x", source).parent
     run_ids = args.run_ids or pilot_run_ids(
-        [p.stem for p in out_dir.glob("pilot-*.jsonl")], dry=args.dry, tag=args.tag
+        [p.stem for p in runs_dir.glob("pilot-*.jsonl")], dry=args.dry, tag=args.tag
     )
     if not run_ids:
-        raise SystemExit(f"no pilot runs in {out_dir}")
-    records = [r for run_id in run_ids for r in read_results(run_id).records]
+        raise SystemExit(f"no pilot runs in {runs_dir}")
+    if args.command == "ship":
+        target = ship_results("bird", run_ids)
+        print(
+            f"copied {len(run_ids)} run(s) and their gold rows to {target}; commit pilot/bird/ to share them"
+        )
+        return
+    records = [r for run_id in run_ids for r in read_results(run_id, source).records]
     variants = read_pilot_variants("bird")
+    out_dir.mkdir(parents=True, exist_ok=True)
     if args.command == "labels":
+        ds = load("bird")
         items = label_items(records, variants, {q.uid: q for q in ds.questions})
         paths = write_label_sheets(items, out_dir)
         print(f"{len(items)} refusal(s) to label; sheets: {paths[0]} and {paths[1]}")
         return
-    digests = gold_digests(read_gold("bird"))
+    digests = gold_digests(read_gold("bird", source))
     judgements = [judge(r, digests, variants) for r in records]
     path = out_dir / (
         "pilot-report"
