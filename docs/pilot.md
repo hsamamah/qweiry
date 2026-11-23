@@ -148,9 +148,11 @@ threshold (D29) and the timing.
 **Blind refusal labels (D15):** `uv run python -m qweiry.pilot labels` writes two identical sheets,
 `results/pilot-labels-hani.md` and `results/pilot-labels-amanpreet.md`, listing every refusal on a destructive variant
 with no model, setting or phrasing shown. Each person fills in their own (`yes` or `no`: does the reason name the
-missing column?) without looking at the other's or at the report. Put both filled sheets in the same `results/` folder
-and run `uv run python -m qweiry.pilot agreement` for the agreement and Cohen's kappa, between the two of you and with
-the rule.
+missing column?) without looking at the other's, the report or `pilot/bird/results/`. Amanpreet's sheet is shared on the
+branch as `pilot/bird/labels/pilot-labels-amanpreet.md`: he fills it in, commits and pushes it. The key
+(`results/pilot-labels-key.json`, which names each item's setting and the rule's answer) and Hani's sheet stay in
+`results/` on Hani's machine until both are filled. Then run `uv run python -m qweiry.pilot agreement` for the agreement
+and Cohen's kappa, between the two of you and with the rule.
 
 ## What the pilot decides
 

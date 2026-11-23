@@ -880,7 +880,12 @@ def _report_commands(args) -> None:
         )
         rule = {it["item"]: it["rule"] for it in key}
         hani = read_labels(out_dir / "pilot-labels-hani.md")
-        aman = read_labels(out_dir / "pilot-labels-amanpreet.md")
+        # Amanpreet's sheet travels on the branch (pilot/bird/labels/); the key and Hani's sheet stay in results/ until
+        # both are filled, so neither labeller sees the settings or the rule's answers.
+        shared = pilot_dir("bird") / "labels" / "pilot-labels-amanpreet.md"
+        aman = read_labels(
+            shared if shared.exists() else out_dir / "pilot-labels-amanpreet.md"
+        )
         for name, a, b in (
             ("Hani vs Amanpreet", hani, aman),
             ("Hani vs the rule", hani, rule),
