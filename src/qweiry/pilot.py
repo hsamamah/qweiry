@@ -757,8 +757,10 @@ def _report_commands(args) -> None:
     from qweiry.report import (
         agreement,
         label_items,
+        plot_tradeoff,
         read_labels,
         render_report,
+        tradeoff_points,
         write_label_sheets,
     )
     from qweiry.results import read_results, results_path
@@ -814,8 +816,17 @@ def _report_commands(args) -> None:
         + ("-dry" if args.dry else "")
         + ".md"
     )
-    path.write_text(render_report(run_ids, records, judgements), encoding="utf-8")
+    plot = plot_tradeoff(tradeoff_points(judgements), path.with_suffix(".png"))
+    path.write_text(
+        render_report(run_ids, records, judgements, plot.name if plot else None),
+        encoding="utf-8",
+    )
     print(f"{len(records)} item(s) from {len(run_ids)} run(s); report: {path}")
+    print(
+        f"plot: {plot}"
+        if plot
+        else "no plot: matplotlib is not installed (uv sync installs it)"
+    )
 
 
 if __name__ == "__main__":

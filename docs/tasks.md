@@ -122,7 +122,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | not started |
+| T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | done: `pilot report` writes it as a PNG next to the report (2026-11-23) |
 
 ## Notes on status
 

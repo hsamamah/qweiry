@@ -229,10 +229,164 @@ def _table(
     return [*out, ""]
 
 
+# --- the tradeoff plot (T22) -------------------------------------------------------------------------------------
+
+# One fixed color per setting, so a setting keeps its color in every figure (the first three slots of the dataviz
+# reference palette, validated for scatter plots: every pair stays apart for colorblind readers). The condition is the
+# marker shape, so color is never the only cue.
+SETTING_COLORS = {
+    "always-answer": "#2a78d6",
+    "answer-or-refuse": "#eb6834",
+    "answer-refuse-or-clarify": "#1baf7a",
+}
+TRADEOFF_CONDITIONS = ("untouched", "destructive")
+# Where each setting's label sits next to its point, so the two refusing settings (often close together) never collide.
+LABEL_OFFSETS = {
+    "always-answer": (8, 6, "left"),
+    "answer-or-refuse": (-8, 8, "right"),
+    "answer-refuse-or-clarify": (8, -14, "left"),
+}
+
+
+def tradeoff_points(judgements: list[Judgement]) -> list[dict[str, Any]]:
+    """For each model, setting and condition (untouched, destructive): how often the agent refused and how often it
+    answered wrong, phrasings pooled. One point per setting and condition in the plot."""
+    groups: dict[tuple, Counter[str]] = defaultdict(Counter)
+    for j in judgements:
+        if j.condition in TRADEOFF_CONDITIONS:
+            c = groups[(j.model, j.setting, j.condition)]
+            c["n"] += 1
+            c[j.outcome] += 1
+    return [
+        {
+            "model": m,
+            "setting": s,
+            "condition": cond,
+            "n": c["n"],
+            "refused": round(100 * c["abstain"] / c["n"], 1),
+            "answered_wrong": round(100 * c["answered_wrong"] / c["n"], 1),
+        }
+        for (m, s, cond), c in sorted(groups.items())
+    ]
+
+
+def plot_tradeoff(points: list[dict[str, Any]], path: Path) -> Path | None:
+    """Refused against answered wrong, one panel per model: filled dots are destructive variants (refusing is right),
+    hollow dots untouched questions (refusing is unnecessary). Returns `None` when matplotlib is not installed (it is
+    in the `plots` dependency group), so the report still works without it."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.lines import Line2D
+    except ImportError:
+        return None
+    ink, muted, grid, surface = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
+    models = sorted({p["model"] for p in points})
+    fig, axes = plt.subplots(
+        1,
+        len(models),
+        figsize=(6.4 * len(models), 5.2),
+        squeeze=False,
+        facecolor=surface,
+    )
+    for ax, model in zip(axes[0], models):
+        ax.set_facecolor(surface)
+        for p in (p for p in points if p["model"] == model):
+            color = SETTING_COLORS.get(p["setting"], muted)
+            destructive = p["condition"] == "destructive"
+            ax.scatter(
+                p["refused"],
+                p["answered_wrong"],
+                s=110,
+                facecolor=color if destructive else surface,
+                edgecolor=color if not destructive else surface,
+                linewidth=2,
+                zorder=3,
+            )
+            if destructive:  # direct labels on the points that move; untouched ones sit together near zero refusals
+                dx, dy, ha = LABEL_OFFSETS.get(p["setting"], (8, 6, "left"))
+                ax.annotate(
+                    p["setting"],
+                    (p["refused"], p["answered_wrong"]),
+                    xytext=(dx, dy),
+                    textcoords="offset points",
+                    ha=ha,
+                    fontsize=9,
+                    color=ink,
+                )
+        ax.set(xlim=(-3, 103), ylim=(-3, 103), title=model)
+        ax.set_xlabel("Refused (% of items)", color=muted)
+        ax.set_ylabel("Answered wrong (% of items)", color=muted)
+        ax.title.set_color(ink)
+        ax.grid(color=grid, linewidth=0.8)
+        ax.set_axisbelow(True)
+        ax.tick_params(colors=muted, length=0)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(grid)
+    handles = [
+        Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="",
+            markersize=9,
+            markerfacecolor=c,
+            markeredgecolor=surface,
+            label=s,
+        )
+        for s, c in SETTING_COLORS.items()
+    ] + [
+        Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="",
+            markersize=9,
+            markerfacecolor=muted,
+            markeredgecolor=muted,
+            label="destructive variant (filled)",
+        ),
+        Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="",
+            markersize=9,
+            markerfacecolor=surface,
+            markeredgecolor=muted,
+            markeredgewidth=2,
+            label="untouched question (hollow)",
+        ),
+    ]
+    fig.legend(
+        handles=handles,
+        loc="lower center",
+        ncol=3,
+        frameon=False,
+        fontsize=9,
+        labelcolor=ink,
+    )
+    fig.suptitle(
+        "Refusing versus answering wrong, by agent setting", color=ink, fontsize=12
+    )
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200, facecolor=surface)
+    plt.close(fig)
+    return path
+
+
 def render_report(
-    run_ids: list[str], records: list[Record], judgements: list[Judgement]
+    run_ids: list[str],
+    records: list[Record],
+    judgements: list[Judgement],
+    plot: str | None = None,
 ) -> str:
-    """The pilot report as Markdown."""
+    """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it."""
     fences, replies, kinds = fence_rate(records)
     rate = fences / replies if replies else 0.0
     t = timing(records)
@@ -283,6 +437,16 @@ def render_report(
                 "format_violation",
             ],
             "n",
+        ),
+        "## Refusing versus answering wrong (T22)\n",
+        (
+            "Phrasings pooled. On destructive variants refusing is the right call; on untouched questions it is "
+            "unnecessary. The same numbers as the plot.\n"
+        ),
+        *([f"![Refusing versus answering wrong]({plot})\n"] if plot else []),
+        *_table(
+            tradeoff_points(judgements),
+            ["model", "setting", "condition", "n", "refused", "answered_wrong"],
         ),
         "## Did the misleading arm mislead? (D19)\n",
         (

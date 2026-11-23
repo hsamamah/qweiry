@@ -129,7 +129,8 @@ overnight run from the files tracked in `pilot/bird/`. To add a finished run the
 
 **Report:** `uv run python -m qweiry.pilot report` writes `results/pilot-report.md` (add `--dry` for the dry run). It
 shows the outcomes per setting and condition, the unnecessary refusals (D17), what the agent did on destructive
-variants (loose and strict refusals), whether the misleading arm misled (D19), the code-fence rate against the 10%
+variants (loose and strict refusals), the tradeoff plot (refused against answered wrong, one point per setting and
+condition, written as a PNG next to the report; T22), whether the misleading arm misled (D19), the code-fence rate against the 10%
 threshold (D29) and the timing.
 
 **Blind refusal labels (D15):** `uv run python -m qweiry.pilot labels` writes two identical sheets,

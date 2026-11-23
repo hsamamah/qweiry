@@ -8,9 +8,11 @@ from qweiry.report import (
     fence_rate,
     label_items,
     misled,
+    plot_tradeoff,
     read_labels,
     render_report,
     timing,
+    tradeoff_points,
     write_label_sheets,
 )
 from qweiry.results import Record
@@ -209,3 +211,28 @@ def test_timing_shows_the_largest_context_used_and_cut_replies():
     assert t["largest_context_used"] == "6000 tokens (37% of num_ctx 16384)"
     assert t["replies_not_ending_in_stop"] == 1
     assert t["calls_retried"] == 1
+
+
+def test_tradeoff_points_pool_phrasings_per_setting_and_condition():
+    points = {(p["setting"], p["condition"]): p for p in tradeoff_points(JUDGEMENTS)}
+    assert set(points) == {  # misleading is not plotted
+        ("always-answer", "untouched"),
+        ("answer-or-refuse", "untouched"),
+        ("answer-or-refuse", "destructive"),
+    }
+    assert (
+        points[("always-answer", "untouched")]["answered_wrong"],
+        points[("always-answer", "untouched")]["n"],
+    ) == (50.0, 2)
+    assert (
+        points[("answer-or-refuse", "destructive")]["refused"] == 66.7
+    )  # 2 of 3; the third is a format violation
+
+
+def test_the_plot_is_written_and_the_report_links_it(tmp_path):
+    path = plot_tradeoff(tradeoff_points(JUDGEMENTS), tmp_path / "report.png")
+    assert path is not None and path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    text = render_report(["r"], RECORDS, JUDGEMENTS, path.name)
+    assert (
+        "## Refusing versus answering wrong (T22)" in text and "](report.png)" in text
+    )
