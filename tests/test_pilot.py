@@ -13,6 +13,7 @@ from qweiry.pilot import (
     QWEN3_SAMPLING,
     _overlap_line,
     apply_review,
+    extend_sample,
     make_misleading,
     misleading_candidates,
     pilot_run_ids,
@@ -393,3 +394,32 @@ def test_shipped_runs_and_gold_read_back_without_the_data_directory(sheet, tmp_p
     )  # only the sample's gold rows travel
     with pytest.raises(FileNotFoundError):
         ship_results("toy", ["pilot-missing"], root=tmp_path, data_root=tmp_path)
+
+
+# --- growing the sample ------------------------------------------------------------------------------------------
+
+
+def test_extend_keeps_the_sample_and_adds_reviewable_questions(sheet, tmp_path):
+    ds, uids, _ = sheet
+    new, path = extend_sample(ds, 4, root=tmp_path)
+    sample = read_sample("toy", tmp_path)
+    # toy:3 has no misleading candidate; without the filter it is now eligible
+    assert sample["uids"][:2] == uids and set(sample["uids"]) == {
+        "toy:0",
+        "toy:1",
+        "toy:2",
+        "toy:3",
+    }
+    assert sample["needs_misleading_candidate"] is False
+    assert path.exists() and all(
+        f"`{u}`" in path.read_text(encoding="utf-8") for u in new
+    )
+    assert extend_sample(ds, 4, root=tmp_path) == ([], None)  # nothing left to add
+    # the new destructive variants are not verified, so a real run refuses them until the review
+    with pytest.raises(ValueError, match="not ready"):
+        pilot_variant_ids(
+            read_variants("toy", tmp_path),
+            new,
+            ("untouched", "destructive"),
+            dry_run=False,
+        )

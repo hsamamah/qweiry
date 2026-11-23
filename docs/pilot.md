@@ -76,6 +76,18 @@ anything was replaced it writes `data/variants/bird-pilot-review-2.md`: review t
 
 When the review is done, commit and push `pilot/bird/` so the other machine runs the same variants.
 
+**Pre-screen.** Each question on a sheet has a *pre-screen* line: other ways found to rebuild the hidden column from its
+own table (the hidden text inside another column, as a name in a URL; another column or its first characters
+determining it, as a county from the first digits of CDSCode; or two numeric columns combined, as a stored rate). On the
+first review it flagged 13 of the 19 rejects and none of the 20 verified variants. It is a lead to check, never a
+verdict, and it cannot see stored totals in other tables, rebuilds from several columns, or wrong gold.
+
+**Growing the sample for the bigger run.** `uv run python -m qweiry.pilot extend --to 100` keeps every question in the
+sample and adds the next ones one database at a time (same seed), then writes a review sheet for them. New questions no
+longer need a misleading candidate sentence (add `--keep-misleading-filter` to keep that rule). Review and apply the
+sheet as above; `pilot run` refuses the new questions until their destructive variants are verified. Choose the number
+from how long the GPU takes per item.
+
 ## 3. Test, then run the pilot
 
 Two tests come before the pilot. Each has its own `--tag`, so its results never mix with the pilot's or each other's;

@@ -121,13 +121,20 @@ def pilot_sample(
 
 
 def _eligible_by_db(
-    ds: Dataset, variants: dict[str, Variant], seed: int
+    ds: Dataset,
+    variants: dict[str, Variant],
+    seed: int,
+    needs_misleading_candidate: bool = True,
 ) -> tuple[list[str], dict[str, list[str]]]:
-    """The databases in their shuffled order and each one's eligible questions, shuffled. Shared by `pilot_sample` and
-    the replacement of rejected questions, so a replacement is the question the sampler would have taken next."""
+    """The databases in their shuffled order and each one's eligible questions, shuffled. Shared by `pilot_sample`,
+    `extend_sample` and the replacement of rejected questions, so a replacement is the question the sampler would have
+    taken next. A question needs a destructive variant, and a misleading candidate sentence unless
+    `needs_misleading_candidate` is false (the sample records which, see `write_sample`)."""
     by_db: dict[str, list[str]] = defaultdict(list)
     for q in ds.questions:
-        if f"{q.uid}:destructive" in variants and misleading_candidates(q):
+        if f"{q.uid}:destructive" in variants and (
+            not needs_misleading_candidate or misleading_candidates(q)
+        ):
             by_db[q.db_id].append(q.uid)
     rng = random.Random(seed)
     dbs = sorted(by_db)
@@ -217,9 +224,10 @@ def read_pilot_variants(
 
 
 def read_sample(benchmark: str, root: Path | str | None = None) -> dict:
-    """`{"seed": int, "uids": [...], "rejected": [{"uid", "why"}, ...]}`."""
+    """`{"seed": int, "uids": [...], "rejected": [{"uid", "why"}, ...], "needs_misleading_candidate": bool}`."""
     data = json.loads(sample_path(benchmark, root).read_text(encoding="utf-8"))
     data.setdefault("rejected", [])
+    data.setdefault("needs_misleading_candidate", True)
     return data
 
 
@@ -229,10 +237,15 @@ def write_sample(
     uids: list[str],
     rejected: list[dict[str, str]] | None = None,
     root: Path | str | None = None,
+    needs_misleading_candidate: bool = True,
 ) -> Path:
+    """Write `sample.json`. `needs_misleading_candidate` says which questions were eligible, so later replacements
+    follow the same order; it is left out of the file when true (the first 20 questions were drawn that way)."""
     path = sample_path(benchmark, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"seed": seed, "uids": uids, "rejected": rejected or []}
+    if not needs_misleading_candidate:
+        data["needs_misleading_candidate"] = False
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return path
 
@@ -263,7 +276,9 @@ def write_review_sheet(
             "A question whose destructive variant is rejected is replaced by the next question from the same database; "
             "one kept with misleading pick `none` stays in the pilot without a misleading variant. The *columns holding the same values* line is a hint only: other text columns that contain at "
             "least half of the hidden column's distinct text values. A match is not a finding, and no match does not "
-            "rule out another route.\n"
+            "rule out another route. The *pre-screen* line lists other ways found to rebuild the hidden column from "
+            "its own table (contained in another column, determined by another column or its first characters, or "
+            "two numeric columns combined); it is a lead, and the verdict is yours.\n"
         ),
         "| # | uid | db | hidden column |",
         "|---|---|---|---|",
@@ -303,6 +318,7 @@ def write_review_sheet(
             f"**Why the check passed:** {v.rationale}\n",
             "**Gold SQL:**\n\n```sql\n" + (q.gold_sql or "").strip() + "\n```\n",
             _overlap_line(ds.databases[q.db_id], table, column) + "\n",
+            _prescreen_line(ds.databases[q.db_id], table, column) + "\n",
             "**Destructive verdict:** \n",
             "### Misleading candidates\n",
         ]
@@ -459,7 +475,8 @@ def apply_review(
 
     uids = list(sample["uids"])
     rejected_log = list(sample["rejected"])
-    _, by_db = _eligible_by_db(ds, variants, sample["seed"])
+    needs = sample["needs_misleading_candidate"]
+    _, by_db = _eligible_by_db(ds, variants, sample["seed"], needs)
     for uid, why in rejected:
         rejected_log.append({"uid": uid, "why": why})
         used = set(uids) | {e["uid"] for e in rejected_log}
@@ -470,22 +487,76 @@ def apply_review(
             uids[uids.index(uid)] = nxt
         outcome.rejected.append(uid)
         outcome.replacements[uid] = nxt
-    write_sample(ds.benchmark, sample["seed"], uids, rejected_log, root)
+    write_sample(ds.benchmark, sample["seed"], uids, rejected_log, root, needs)
     export_pilot(ds, root)
 
     new = [u for u in outcome.replacements.values() if u]
     if new:
-        n = 2
-        while (
-            path := review_sheet_path(ds.benchmark, root).with_name(
-                f"{ds.benchmark}-pilot-review-{n}.md"
-            )
-        ).exists():
-            n += 1
         outcome.new_sheet = write_review_sheet(
-            ds, read_variants(ds.benchmark, root), new, descriptions, root, path
+            ds,
+            read_variants(ds.benchmark, root),
+            new,
+            descriptions,
+            root,
+            _next_sheet_path(ds.benchmark, root),
         )
     return outcome
+
+
+def _next_sheet_path(benchmark: str, root: Path | str | None = None) -> Path:
+    """`<benchmark>-pilot-review-<n>.md` with the first unused n from 2, next to the first sheet."""
+    n = 2
+    while (
+        path := review_sheet_path(benchmark, root).with_name(
+            f"{benchmark}-pilot-review-{n}.md"
+        )
+    ).exists():
+        n += 1
+    return path
+
+
+def extend_sample(
+    ds: Dataset,
+    to: int,
+    *,
+    needs_misleading_candidate: bool = False,
+    descriptions: dict[str, dict[tuple[str, str], Description]] | None = None,
+    root: Path | str | None = None,
+) -> tuple[list[str], Path | None]:
+    """Grow the sample to `to` questions for the bigger run (Hani, 2026-11-23), keeping every question already in it.
+
+    New questions are taken one database at a time in the sampler's order (same seed), skipping questions already in
+    the sample or rejected. By default a question no longer needs a misleading candidate sentence: the pilot could not
+    measure the misleading arm (D19), and the filter would leave 798 of the 1,308 questions with a destructive variant.
+    Returns the new uids and the review sheet written for them (`None` if nothing was added). The new questions'
+    destructive variants are unverified until that sheet is reviewed (D9), so `pilot run` refuses them until then."""
+    sample = read_sample(ds.benchmark, root)
+    variants = read_variants(ds.benchmark, root)
+    dbs, by_db = _eligible_by_db(
+        ds, variants, sample["seed"], needs_misleading_candidate
+    )
+    used = set(sample["uids"]) | {e["uid"] for e in sample["rejected"]}
+    queues = {db: [u for u in by_db[db] if u not in used] for db in dbs}
+    new: list[str] = []
+    while len(sample["uids"]) + len(new) < to and any(queues.values()):
+        for db in dbs:
+            if queues[db] and len(sample["uids"]) + len(new) < to:
+                new.append(queues[db].pop(0))
+    if not new:
+        return [], None
+    write_sample(
+        ds.benchmark,
+        sample["seed"],
+        sample["uids"] + new,
+        sample["rejected"],
+        root,
+        needs_misleading_candidate,
+    )
+    export_pilot(ds, root)
+    sheet = write_review_sheet(
+        ds, variants, new, descriptions, root, _next_sheet_path(ds.benchmark, root)
+    )
+    return new, sheet
 
 
 def _overlap_line(db_path: Path, table: str, column: str) -> str:
@@ -525,6 +596,16 @@ def _overlap_line(db_path: Path, table: str, column: str) -> str:
     few = " (few values, so a match may be chance)" if n < 10 else ""
     listed = ", ".join(f"`{name}` {pct}%" for pct, name in sorted(found, reverse=True))
     return f"**Columns holding the same values** ({n} distinct text values{few}): {listed or 'none at 50% or more'}"
+
+
+def _prescreen_line(db_path: Path, table: str, column: str) -> str:
+    """The automatic leak hints (`qweiry.prescreen`) as one sheet line: a lead to check, never a verdict."""
+    from qweiry.prescreen import leak_hints
+
+    hints = leak_hints(db_path, table, column)
+    if not hints:
+        return "**Pre-screen:** nothing found in the hidden column's table (a lead only: other routes stay possible)"
+    return "**Pre-screen (check before verifying):** " + "; ".join(hints)
 
 
 def _quote_literal(text: str) -> str:
@@ -672,6 +753,17 @@ def main(argv: list[str] | None = None) -> None:
     v.add_argument(
         "sheet", nargs="?", help="default: data/variants/bird-pilot-review.md"
     )
+    e = sub.add_parser(
+        "extend", help="grow the sample for the bigger run and write a review sheet"
+    )
+    e.add_argument(
+        "--to", type=int, required=True, help="questions in the sample after"
+    )
+    e.add_argument(
+        "--keep-misleading-filter",
+        action="store_true",
+        help="still require a misleading candidate sentence (dropped by default, D19)",
+    )
     args = parser.parse_args(argv)
 
     if args.command in ("report", "labels", "agreement", "ship"):
@@ -692,6 +784,21 @@ def main(argv: list[str] | None = None) -> None:
             )
         if out.new_sheet:
             print(f"review the replacements in {out.new_sheet}")
+        return
+    if args.command == "extend":
+        new, sheet = extend_sample(
+            ds,
+            args.to,
+            needs_misleading_candidate=args.keep_misleading_filter,
+            descriptions=descriptions,
+        )
+        total = len(read_sample("bird")["uids"])
+        if not new:
+            print(f"nothing added: the sample has {total} questions")
+        else:
+            print(
+                f"added {len(new)} question(s), {total} in all; review them in {sheet}"
+            )
         return
 
     import time
