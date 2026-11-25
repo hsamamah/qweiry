@@ -57,6 +57,27 @@ def test_sends_every_setting_and_the_messages():
     }
 
 
+def test_num_predict_is_sent_only_when_set():
+    server = FakeServer(CHAT_REPLY, CHAT_REPLY)
+    client(server, num_predict=8192).complete(MESSAGES)
+    assert server.requests[0][1]["options"]["num_predict"] == 8192
+    client(server).complete(MESSAGES)
+    assert "num_predict" not in server.requests[1][1]["options"]
+
+
+def test_sampling_settings_are_sent_only_when_set():
+    server = FakeServer(CHAT_REPLY)
+    client(server, temperature=0.6, top_p=0.95, top_k=20, min_p=0.0).complete(MESSAGES)
+    assert server.requests[0][1]["options"] == {
+        "temperature": 0.6,
+        "seed": 7380,
+        "num_ctx": 8192,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+    }
+
+
 def test_think_is_left_out_when_not_set():
     server = FakeServer(CHAT_REPLY)
     client(server).complete(MESSAGES)
@@ -120,3 +141,25 @@ def test_fake_client_replies_in_order_and_keeps_what_it_was_sent():
     assert fake.calls == [MESSAGES, MESSAGES]
     with pytest.raises(RuntimeError):
         fake.complete(MESSAGES)
+
+
+def test_the_waits_outlast_an_ollama_restart():
+    waits = []
+    server = FakeServer(
+        http_error(500), ConnectionError(), ConnectionError(), CHAT_REPLY
+    )
+    c = OllamaClient(
+        model="qwen3:8b", seed=7380, transport=server, sleep=waits.append
+    ).complete(MESSAGES)
+    assert c.attempts == 4 and waits == [2, 4, 8]
+    assert (
+        sum(2**a for a in range(1, OllamaClient.retries + 1)) >= 60
+    )  # Ollama restarts in about 5-10 s
+
+
+def test_a_timed_out_call_is_not_retried():
+    for error in (TimeoutError(), urllib.error.URLError(TimeoutError())):
+        server = FakeServer(error, CHAT_REPLY)
+        with pytest.raises(type(error)):
+            client(server).complete(MESSAGES)
+        assert len(server.requests) == 1

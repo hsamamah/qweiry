@@ -8,7 +8,8 @@ reason, token usage and every setting sent (D4, D7). Nothing is categorised here
 * `FakeClient` returns scripted replies, so tests and runner checks need no model and no network.
 
 Retries cover a server that is unreachable or failing (a connection error or an HTTP 5xx), never a reply the model
-gave: a bad reply is data, not a failure to retry.
+gave: a bad reply is data, not a failure to retry. A call that times out is not retried either: it was too slow, and
+the same call would be again.
 """
 
 from __future__ import annotations
@@ -76,11 +77,17 @@ class OllamaClient:
     model: str
     seed: int
     num_ctx: int = 8192
+    num_predict: int | None = (
+        None  # most tokens one reply may have (thinking included); None = no cap
+    )
     temperature: float = 0.0
+    top_p: float | None = None  # the sampling settings below are sent only when set
+    top_k: int | None = None
+    min_p: float | None = None
     think: bool | None = None
     host: str = "http://localhost:11434"
     timeout_s: float = 300.0
-    retries: int = 3  # extra attempts after a server error
+    retries: int = 6  # extra attempts after a server error: Ollama killed for memory restarts in about 5-10 s
     transport: Transport = _http_json  # replaced in tests
     sleep: Callable[[float], None] = time.sleep  # replaced in tests
     _described: dict[str, Any] | None = field(default=None, init=False, repr=False)
@@ -95,6 +102,9 @@ class OllamaClient:
                 "num_ctx": self.num_ctx,
             },
         }
+        for name in ("top_p", "top_k", "min_p", "num_predict"):
+            if getattr(self, name) is not None:
+                req["options"][name] = getattr(self, name)
         if self.think is not None:
             req["think"] = self.think
         return req
@@ -110,10 +120,15 @@ class OllamaClient:
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt > self.retries:
                     raise  # a 4xx (unknown model, bad field) will not fix itself
-            except urllib.error.URLError, TimeoutError, ConnectionError:
-                if attempt > self.retries:
+            except TimeoutError:
+                raise  # the call ran out of time: the same call would too (2026-11-22, qwen3:14b retried for 3.5 h)
+            except (urllib.error.URLError, ConnectionError) as e:
+                if (
+                    isinstance(getattr(e, "reason", None), TimeoutError)
+                    or attempt > self.retries
+                ):
                     raise
-            self.sleep(2 ** (attempt - 1))  # 1 s, 2 s, 4 s
+            self.sleep(2**attempt)  # 2, 4, 8, 16, 32, 64 s: about 2 minutes in all
         message = data.get("message", {})
         return Completion(
             text=message.get("content", ""),

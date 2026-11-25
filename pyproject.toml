@@ -26,9 +26,14 @@ notebooks = [
     "python-dotenv>=1.2.3",
     "pyyaml>=6.0.3",
 ]
+plots = [
+    "matplotlib>=3.11.2,<3.12",
+]
 
 [tool.uv]
-default-groups = ["dev", "notebooks"]
+default-groups = ["dev", "notebooks", "plots"]
+# numpy comes with matplotlib; 2.5.5 (2026-11-15) was under two weeks old when the plot was added (2026-11-23).
+constraint-dependencies = ["numpy<=2.5.4"]
 
 [tool.ruff]
 # Notebooks are exploratory and carry their own check() assertions; lint the package and tests.

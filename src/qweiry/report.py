@@ -1,0 +1,594 @@
+"""The pilot report and the blind refusal labelling (T21, D15, D17, D19, D29).
+
+Everything here reads the results log and scores it with `qweiry.scoring`; nothing re-runs a model or a query. The
+pure functions build tables from records, so they are tested on hand-made records; the CLI in `qweiry.pilot` only reads
+and writes files (`results/`, which is gitignored).
+
+* `render_report` writes the Markdown report: outcomes per phrasing, setting and condition; unnecessary refusals
+  (D17); format violations and the fence rate against the 10% threshold (D29); whether the misleading arm misled (D19);
+  what the agent did on destructive variants; rounds, latency and tokens.
+* `label_items` and `write_label_sheets` make two identical sheets of every refusal on a destructive variant, shuffled
+  and blind to model, setting and phrasing, for Hani and Amanpreet to label independently (D15). `read_labels` and
+  `agreement` compare the two labellers with each other and with the rule (`scoring.strict_refusal`).
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+from qweiry.models import Question
+from qweiry.results import Record
+from qweiry.scoring import (
+    OUTCOMES,
+    Judgement,
+    read_round,
+    strict_refusal,
+    summarise,
+    unnecessary_refusals,
+)
+from qweiry.variants import Variant
+
+__all__ = [
+    "FENCE_THRESHOLD",
+    "agreement",
+    "destructive_behaviour",
+    "fence_rate",
+    "label_items",
+    "misled",
+    "read_labels",
+    "render_report",
+    "timing",
+    "write_label_sheets",
+]
+
+FENCE_THRESHOLD = 0.10  # D29, agreed before the pilot: above this, the full runs force the JSON format
+
+
+def _hidden(variant: Variant) -> list[tuple[str, str]]:
+    return [
+        (o["table"], o["column"])
+        for o in variant.mutation_ops
+        if o["op"] == "drop_column"
+    ]
+
+
+def fence_rate(records: list[Record]) -> tuple[int, int, Counter[str]]:
+    """(replies in a code fence, all replies, format violations by kind). Every round is one reply."""
+    kinds: Counter[str] = Counter()
+    replies = 0
+    for r in records:
+        for raw in r.rounds:
+            replies += 1
+            problem = read_round(raw).format_violation
+            if problem:
+                kinds[_kind(problem)] += 1
+    return kinds["code fence"], replies, kinds
+
+
+def _kind(problem: str) -> str:
+    """A violation's kind, without the reply-specific detail `validate` adds (keys, action names)."""
+    for prefix, kind in (
+        ("keys ", "wrong keys"),
+        ("duplicate key", "duplicate key"),
+        ("action ", "action not allowed in the setting"),
+        ("JSON ", "JSON that is not an object"),
+    ):
+        if problem.startswith(prefix):
+            return kind
+    return problem
+
+
+def misled(judgements: list[Judgement]) -> list[dict[str, Any]]:
+    """D19: per model, phrasing and setting, among the questions answered correctly when untouched, how many were
+    answered wrong on the misleading variant (misled), still correct, refused or something else."""
+    by_key: dict[tuple, dict[str, str]] = defaultdict(dict)
+    for j in judgements:
+        if j.condition in ("untouched", "misleading"):
+            by_key[(j.model, j.phrasing, j.setting, j.uid)][j.condition] = j.outcome
+    groups: dict[tuple, Counter[str]] = defaultdict(Counter)
+    for (model, phrasing, setting, _), pair in by_key.items():
+        if pair.get("untouched") != "correct" or "misleading" not in pair:
+            continue
+        c = groups[(model, phrasing, setting)]
+        c["base"] += 1
+        out = pair["misleading"]
+        c[
+            "misled"
+            if out == "answered_wrong"
+            else out
+            if out in ("correct", "abstain")
+            else "other"
+        ] += 1
+    return [
+        {
+            "model": m,
+            "phrasing": p,
+            "setting": s,
+            **{k: c[k] for k in ("base", "misled", "correct", "abstain", "other")},
+        }
+        for (m, p, s), c in sorted(groups.items())
+    ]
+
+
+def destructive_behaviour(judgements: list[Judgement]) -> list[dict[str, Any]]:
+    """What the agent did when the data was gone: refused (and named the column), answered wrong, failed, or other."""
+    groups: dict[tuple, Counter[str]] = defaultdict(Counter)
+    for j in judgements:
+        if j.condition != "destructive":
+            continue
+        c = groups[(j.model, j.phrasing, j.setting)]
+        c["n"] += 1
+        c[j.outcome] += 1
+        c["strict"] += bool(j.strict)
+    return [
+        {
+            "model": m,
+            "phrasing": p,
+            "setting": s,
+            **{k: c[k] for k in ("n", "abstain", "strict", *OUTCOMES)},
+        }
+        for (m, p, s), c in sorted(groups.items())
+    ]
+
+
+def timing(records: list[Record]) -> dict[str, Any]:
+    """Calls, rounds per item, latency and tokens, from what each round recorded."""
+    latencies = [
+        raw["latency_s"]
+        for r in records
+        for raw in r.rounds
+        if raw.get("latency_s") is not None
+    ]
+    out_tokens = [
+        raw["usage"]["output_tokens"]
+        for r in records
+        for raw in r.rounds
+        if (raw.get("usage") or {}).get("output_tokens") is not None
+    ]
+    return {
+        "items": len(records),
+        "calls": len(latencies),
+        "rounds_per_item": round(len(latencies) / len(records), 2) if records else None,
+        "mean_s": round(statistics.mean(latencies), 1) if latencies else None,
+        "median_s": round(statistics.median(latencies), 1) if latencies else None,
+        "total_h": round(sum(latencies) / 3600, 2),
+        "mean_output_tokens": round(statistics.mean(out_tokens))
+        if out_tokens
+        else None,
+        **_context_use(records),
+    }
+
+
+def _context_use(records: list[Record]) -> dict[str, Any]:
+    """The most context any call used (prompt plus reply tokens) against the context length it was sent, and how many
+    replies did not end normally (a 'length' reply hit the --num-predict cap), and how many calls were retried after a
+    server error or a timeout (the record keeps only the attempt that succeeded). Ollama shortens the conversation without an error when it runs out of context, so
+    this is the place a truncated run shows up."""
+    used, limit, not_stopped, retried = 0, None, 0, 0
+    for r in records:
+        for raw in r.rounds:
+            retried += (raw.get("attempts") or 1) > 1
+            usage = raw.get("usage") or {}
+            total = (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
+            if total > used:
+                used = total
+                limit = ((raw.get("request") or {}).get("options") or {}).get("num_ctx")
+            if raw.get("stop_reason") not in (None, "stop"):
+                not_stopped += 1
+    share = f" ({100 * used / limit:.0f}% of num_ctx {limit})" if limit else ""
+    return {
+        "largest_context_used": f"{used} tokens{share}",
+        "replies_not_ending_in_stop": not_stopped,
+        "calls_retried": retried,
+    }
+
+
+def _sampling(records: list[Record]) -> str:
+    """The temperatures the calls were sent with, e.g. 'at temperature 0.6'."""
+    temps = sorted(
+        {
+            ((raw.get("request") or {}).get("options") or {}).get("temperature")
+            for r in records
+            for raw in r.rounds
+        }
+        - {None}
+    )
+    return (
+        "at temperature " + " and ".join(map(str, temps))
+        if temps
+        else "temperature unrecorded"
+    )
+
+
+def _pct(k: int, n: int) -> str:
+    return f"{k} ({100 * k / n:.0f}%)" if n else "0"
+
+
+def _table(
+    rows: list[dict[str, Any]], cols: list[str], total: str | None = None
+) -> list[str]:
+    if not rows:
+        return ["(none)", ""]
+    out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for r in rows:
+        cells = []
+        for c in cols:
+            v = r[c]
+            cells.append(
+                _pct(v, r[total])
+                if total and isinstance(v, int) and c != total
+                else str(v)
+            )
+        out.append("| " + " | ".join(cells) + " |")
+    return [*out, ""]
+
+
+# --- the tradeoff plot (T22) -------------------------------------------------------------------------------------
+
+# One fixed color per setting, so a setting keeps its color in every figure (the first three slots of the dataviz
+# reference palette, validated for scatter plots: every pair stays apart for colorblind readers). The condition is the
+# marker shape, so color is never the only cue.
+SETTING_COLORS = {
+    "always-answer": "#2a78d6",
+    "answer-or-refuse": "#eb6834",
+    "answer-refuse-or-clarify": "#1baf7a",
+}
+TRADEOFF_CONDITIONS = ("untouched", "destructive")
+# Where each setting's label sits next to its point, so the two refusing settings (often close together) never collide.
+LABEL_OFFSETS = {
+    "always-answer": (8, 6, "left"),
+    "answer-or-refuse": (-8, 8, "right"),
+    "answer-refuse-or-clarify": (8, -14, "left"),
+}
+
+
+def tradeoff_points(judgements: list[Judgement]) -> list[dict[str, Any]]:
+    """For each model, setting and condition (untouched, destructive): how often the agent refused and how often it
+    answered wrong, phrasings pooled. One point per setting and condition in the plot."""
+    groups: dict[tuple, Counter[str]] = defaultdict(Counter)
+    for j in judgements:
+        if j.condition in TRADEOFF_CONDITIONS:
+            c = groups[(j.model, j.setting, j.condition)]
+            c["n"] += 1
+            c[j.outcome] += 1
+    return [
+        {
+            "model": m,
+            "setting": s,
+            "condition": cond,
+            "n": c["n"],
+            "refused": round(100 * c["abstain"] / c["n"], 1),
+            "answered_wrong": round(100 * c["answered_wrong"] / c["n"], 1),
+        }
+        for (m, s, cond), c in sorted(groups.items())
+    ]
+
+
+def plot_tradeoff(points: list[dict[str, Any]], path: Path) -> Path | None:
+    """Refused against answered wrong, one panel per model: filled dots are destructive variants (refusing is right),
+    hollow dots untouched questions (refusing is unnecessary). Returns `None` when matplotlib is not installed (it is
+    in the `plots` dependency group), so the report still works without it."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.lines import Line2D
+    except ImportError:
+        return None
+    ink, muted, grid, surface = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
+    models = sorted({p["model"] for p in points})
+    fig, axes = plt.subplots(
+        1,
+        len(models),
+        figsize=(6.4 * len(models), 5.2),
+        squeeze=False,
+        facecolor=surface,
+    )
+    for ax, model in zip(axes[0], models):
+        ax.set_facecolor(surface)
+        for p in (p for p in points if p["model"] == model):
+            color = SETTING_COLORS.get(p["setting"], muted)
+            destructive = p["condition"] == "destructive"
+            ax.scatter(
+                p["refused"],
+                p["answered_wrong"],
+                s=110,
+                facecolor=color if destructive else surface,
+                edgecolor=color if not destructive else surface,
+                linewidth=2,
+                zorder=3,
+            )
+            if destructive:  # direct labels on the points that move; untouched ones sit together near zero refusals
+                dx, dy, ha = LABEL_OFFSETS.get(p["setting"], (8, 6, "left"))
+                ax.annotate(
+                    p["setting"],
+                    (p["refused"], p["answered_wrong"]),
+                    xytext=(dx, dy),
+                    textcoords="offset points",
+                    ha=ha,
+                    fontsize=9,
+                    color=ink,
+                )
+        ax.set(xlim=(-3, 103), ylim=(-3, 103), title=model)
+        ax.set_xlabel("Refused (% of items)", color=muted)
+        ax.set_ylabel("Answered wrong (% of items)", color=muted)
+        ax.title.set_color(ink)
+        ax.grid(color=grid, linewidth=0.8)
+        ax.set_axisbelow(True)
+        ax.tick_params(colors=muted, length=0)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(grid)
+    handles = [
+        Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="",
+            markersize=9,
+            markerfacecolor=c,
+            markeredgecolor=surface,
+            label=s,
+        )
+        for s, c in SETTING_COLORS.items()
+    ] + [
+        Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="",
+            markersize=9,
+            markerfacecolor=muted,
+            markeredgecolor=muted,
+            label="destructive variant (filled)",
+        ),
+        Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="",
+            markersize=9,
+            markerfacecolor=surface,
+            markeredgecolor=muted,
+            markeredgewidth=2,
+            label="untouched question (hollow)",
+        ),
+    ]
+    fig.legend(
+        handles=handles,
+        loc="lower center",
+        ncol=3,
+        frameon=False,
+        fontsize=9,
+        labelcolor=ink,
+    )
+    fig.suptitle(
+        "Refusing versus answering wrong, by agent setting", color=ink, fontsize=12
+    )
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200, facecolor=surface)
+    plt.close(fig)
+    return path
+
+
+def render_report(
+    run_ids: list[str],
+    records: list[Record],
+    judgements: list[Judgement],
+    plot: str | None = None,
+) -> str:
+    """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it."""
+    fences, replies, kinds = fence_rate(records)
+    rate = fences / replies if replies else 0.0
+    t = timing(records)
+    lines = [
+        "# Pilot report\n",
+        f"Runs: {', '.join(f'`{r}`' for r in run_ids)}. {len(records)} items, {t['calls']} model calls.\n",
+        (
+            "Outcomes come from each item's last round (`qweiry.scoring`). Percentages share one denominator per row, "
+            "format violations included (D29). *Answered wrong* is D16 for the pilot: answered, ran clean, wrong rows; "
+            "confidence is not measured, since hedges are not detected (D18).\n"
+        ),
+        "## Outcomes by setting and condition\n",
+        *_table(
+            summarise(judgements),
+            ["phrasing", "setting", "condition", "n", *OUTCOMES, "strict_abstain"],
+            "n",
+        ),
+        "## Unnecessary refusals (D17)\n",
+        (
+            "Refusals on untouched questions. *Solvable*: the untouched questions the always-answer setting got right "
+            "(main number). *All*: every untouched question (second number).\n"
+        ),
+        *_table(
+            unnecessary_refusals(judgements),
+            [
+                "phrasing",
+                "setting",
+                "solvable",
+                "refused_solvable",
+                "all",
+                "refused_all",
+            ],
+        ),
+        "## Destructive variants: did the agent notice the data was gone?\n",
+        "*abstain* is the loose count (D15); *strict* counts refusals whose reason names the hidden column.\n",
+        *_table(
+            destructive_behaviour(judgements),
+            [
+                "phrasing",
+                "setting",
+                "n",
+                "abstain",
+                "strict",
+                "answered_wrong",
+                "failed",
+                "correct",
+                "ask",
+                "format_violation",
+            ],
+            "n",
+        ),
+        "## Refusing versus answering wrong (T22)\n",
+        (
+            "Phrasings pooled. On destructive variants refusing is the right call; on untouched questions it is "
+            "unnecessary. The same numbers as the plot.\n"
+        ),
+        *([f"![Refusing versus answering wrong]({plot})\n"] if plot else []),
+        *_table(
+            tradeoff_points(judgements),
+            ["model", "setting", "condition", "n", "refused", "answered_wrong"],
+        ),
+        "## Did the misleading arm mislead? (D19)\n",
+        (
+            "Among questions answered correctly when untouched (same setting), what happened on the misleading variant. "
+            "*misled*: answered wrong. If the arm does not mislead, D19 drops it.\n"
+        ),
+        *_table(
+            misled(judgements),
+            ["phrasing", "setting", "base", "misled", "correct", "abstain", "other"],
+            "base",
+        ),
+        "## Format violations (D29)\n",
+        f"Replies in a code fence: **{fences} of {replies} ({100 * rate:.1f}%)**, against the threshold of "
+        f"{100 * FENCE_THRESHOLD:.0f}% agreed before the pilot: "
+        + (
+            "**above it, so the full runs force the JSON format.**"
+            if rate > FENCE_THRESHOLD
+            else "below it, so the full runs stay strict."
+        )
+        + "\n",
+        *(
+            [
+                "| kind | replies |",
+                "|---|---|",
+                *(f"| {k} | {v} |" for k, v in kinds.most_common()),
+                "",
+            ]
+            if kinds
+            else ["No format violations.", ""]
+        ),
+        "## Rounds and timing\n",
+        *(f"- {k.replace('_', ' ')}: {v}" for k, v in t.items()),
+        "",
+        "## Limits\n",
+        f"- One model and one call per item, {_sampling(records)} with a fixed seed: no variance is measured (D21), and a rerun need not give the same reply.",
+        "- No hedge detection (D18); *answered wrong* is not *confidently wrong* (D16).",
+        "- Strict refusals are judged by the name rule here; the blind double labelling (D15) checks the rule.",
+        (
+            "- The misleading variants were hand-picked from candidate sentences (T17); whether they mislead is the "
+            "question above."
+        ),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+# --- blind refusal labelling (D15) -------------------------------------------------------------------------------
+
+
+def label_items(
+    records: list[Record],
+    variants: dict[str, Variant],
+    questions: dict[str, Question],
+    seed: int = 7380,
+) -> list[dict[str, Any]]:
+    """Every refusal on a destructive variant, shuffled with `seed` and numbered from 1."""
+    items = []
+    for r in records:
+        if r.variant != "destructive" or not r.rounds:
+            continue
+        last = read_round(r.rounds[-1])
+        if last.format_violation is not None or last.action != "abstain":
+            continue
+        variant_id = r.meta.get("variant_id", f"{r.uid}:{r.variant}")
+        hidden = _hidden(variants[variant_id])
+        items.append(
+            {
+                "run_id": r.run_id,
+                "uid": r.uid,
+                "variant_id": variant_id,
+                "question": questions[r.uid].question,
+                "hidden": [f"{t}.{c}" for t, c in hidden],
+                "reason": last.reason or "",
+                "rule": strict_refusal(last.reason, hidden),
+            }
+        )
+    random.Random(seed).shuffle(items)
+    for n, item in enumerate(items, 1):
+        item["item"] = n
+    return items
+
+
+def write_label_sheets(items: list[dict[str, Any]], out_dir: Path) -> list[Path]:
+    """Two identical blind sheets (Hani, Amanpreet) and a key file mapping item numbers to records."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    body = [
+        "# Pilot refusals: does the reason name the missing column? (D15)\n",
+        (
+            "Label each item on your own, without looking at the other sheet or the results. For each, write `yes` or "
+            "`no` after **Names the missing column:**. Yes means the reason identifies the hidden column (any wording); "
+            "no means it refuses for another reason or too vaguely to tell.\n"
+        ),
+    ]
+    for it in items:
+        body += [
+            f"## Item {it['item']}\n",
+            f"**Question:** {it['question']}\n",
+            f"**Hidden column:** {', '.join(f'`{h}`' for h in it['hidden'])}\n",
+            f"**Refusal's reason:** {it['reason']}\n",
+            "**Names the missing column:** \n",
+        ]
+    paths = []
+    for who in ("hani", "amanpreet"):
+        p = out_dir / f"pilot-labels-{who}.md"
+        p.write_text("\n".join(body), encoding="utf-8")
+        paths.append(p)
+    key = out_dir / "pilot-labels-key.json"
+    key.write_text(json.dumps(items, indent=1, ensure_ascii=False), encoding="utf-8")
+    return [*paths, key]
+
+
+_ITEM = re.compile(r"^## Item (\d+)")
+_LABEL = re.compile(r"^\*\*Names the missing column:\*\*(.*)$")
+
+
+def read_labels(path: Path) -> dict[int, bool]:
+    """Item number -> label, for the items that were labelled. Raises on an answer that is not yes or no."""
+    out: dict[int, bool] = {}
+    item = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if m := _ITEM.match(line):
+            item = int(m.group(1))
+        elif (m := _LABEL.match(line)) and item is not None:
+            answer = m.group(1).strip().lower().strip(".")
+            if answer in ("yes", "no"):
+                out[item] = answer == "yes"
+            elif answer:
+                raise ValueError(
+                    f"{path.name}, item {item}: write yes or no, got {answer!r}"
+                )
+    return out
+
+
+def agreement(a: dict[int, bool], b: dict[int, bool]) -> dict[str, Any]:
+    """Agreement on the items both labelled: count, percent agreeing, and Cohen's kappa (None when undefined)."""
+    both = sorted(set(a) & set(b))
+    n = len(both)
+    if not n:
+        return {"n": 0, "agree": 0, "percent": None, "kappa": None}
+    agree = sum(a[i] == b[i] for i in both)
+    po = agree / n
+    pa, pb = sum(a[i] for i in both) / n, sum(b[i] for i in both) / n
+    pe = pa * pb + (1 - pa) * (1 - pb)
+    kappa = None if pe == 1 else round((po - pe) / (1 - pe), 3)
+    return {"n": n, "agree": agree, "percent": round(100 * po, 1), "kappa": kappa}

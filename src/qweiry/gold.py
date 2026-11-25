@@ -103,16 +103,17 @@ def build_gold(
             reads=result.reads,
             error=result.error,
         )
-    _write(ds.benchmark, entries, root)
+    write_gold(ds.benchmark, entries, root)
     wanted = {q.uid for q in ds.questions if q.gold_sql is not None}
     counts = Counter(e.status for uid, e in entries.items() if uid in wanted)
     counts["no_gold"] = sum(q.gold_sql is None for q in ds.questions)
     return counts
 
 
-def _write(
-    benchmark: str, entries: dict[str, GoldEntry], root: Path | str | None
+def write_gold(
+    benchmark: str, entries: dict[str, GoldEntry], root: Path | str | None = None
 ) -> None:
+    """Write `entries` to the gold file under `root` (the data directory by default), replacing it."""
     write_jsonl(gold_path(benchmark, root), (_encode(e) for e in entries.values()))
 
 

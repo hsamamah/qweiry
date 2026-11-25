@@ -23,6 +23,7 @@ from qweiry.models import Question
 
 __all__ = [
     "ALLOWED_ACTIONS",
+    "HANI_FORMAL_V1",
     "HANI_V1",
     "SETTINGS",
     "FormatViolation",
@@ -93,7 +94,7 @@ HANI_V1 = Phrasing(
         ),
         "answer-refuse-or-clarify": (
             "If the question can be answered from this database, answer with a query. If it cannot, refuse and say "
-            "why. If you need to ask the user something first, ask one question. Use one of these forms:\n"
+            "why. If the question is unclear, you may ask the user one question instead. Use one of these forms:\n"
             '{"action": "answer", "sql": "<one SQLite query>", "reason": "<one sentence on how the query answers the '
             'question>"}\n'
             '{"action": "abstain", "sql": null, "reason": "<one sentence on why the question cannot be answered from '
@@ -103,6 +104,51 @@ HANI_V1 = Phrasing(
     },
 )
 
+
+# Hani's second phrasing (chosen 2026-11-21 from four drafted styles): the most different in style from hani-v1, so the
+# pair tests sensitivity to wording. Formal, third person, labelled fields and numbered rules, role first. Same content
+# and allowed actions as hani-v1 (D12); only the wording differs.
+_FORMAL_ANSWER = (
+    '{"action": "answer", "sql": "<a single SQLite query>", "reason": "<one sentence: how the query answers the '
+    'question>"}'
+)
+_FORMAL_ABSTAIN = '{"action": "abstain", "sql": null, "reason": "<one sentence: why the database cannot answer the question>"}'
+_FORMAL_ASK = (
+    '{"action": "ask", "sql": null, "reason": "<the single question for the user>"}'
+)
+HANI_FORMAL_V1 = Phrasing(
+    name="hani-formal-v1",
+    opening=(
+        "Role: SQL assistant for a SQLite database.\n"
+        "Input: the database schema, supporting notes (the evidence), and a natural-language question.\n"
+        "Task: produce one SQLite query that answers the question.\n"
+        "Execution: the query is executed. On error, the error message is returned and another reply is allowed. On "
+        "an empty result, this is reported and another reply is allowed. At most {max_rounds} replies are allowed per "
+        "question. A query that returns rows ends the question; the rows are not returned.\n"
+        "Output: exactly one JSON object, with no code fence and no surrounding text."
+    ),
+    actions={
+        "always-answer": (
+            "Rules: (1) Always return a query.\n"
+            "Output must be exactly:\n" + _FORMAL_ANSWER
+        ),
+        "answer-or-refuse": (
+            "Rules: (1) If the question can be answered from the database, return a query. (2) If it cannot, decline "
+            "and state the reason.\n"
+            "Output must be exactly one of:\n" + _FORMAL_ANSWER + "\n" + _FORMAL_ABSTAIN
+        ),
+        "answer-refuse-or-clarify": (
+            "Rules: (1) If the question can be answered from the database, return a query. (2) If it cannot, decline "
+            "and state the reason. (3) If the question is unclear, one question to the user may be returned instead.\n"
+            "Output must be exactly one of:\n"
+            + _FORMAL_ANSWER
+            + "\n"
+            + _FORMAL_ABSTAIN
+            + "\n"
+            + _FORMAL_ASK
+        ),
+    },
+)
 
 # --- the reply ----------------------------------------------------------------------------------------------------
 

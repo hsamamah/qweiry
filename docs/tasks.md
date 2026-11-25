@@ -76,7 +76,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 | T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | done |
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | in progress |
 | T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | done |
-| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | not started |
+| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | dropped for time (D19): one hand-built for the pilot (`bird:1473`), mixed results |
 
 ### `ModelClient`, `PromptTemplate` and `AgentSetting`
 
@@ -86,17 +86,17 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 |---|---|---|---|---|---|---|
 | T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | done |
 | T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | done |
-| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | in progress |
-| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | in progress |
+| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | done: `PromptTemplate` with the allowed actions per setting; `pilot run --setting all` (2026-11-21) |
+| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | done: `hani-v1` and `hani-formal-v1` (D12); both gave nearly the same numbers in the pilot |
 
 ### `Runner`
 
-*proposed.* The loop over questions and variants. It builds each prompt, calls the model and hands the result to the log.
+*built: `runner.py`.* The loop over questions and variants. It builds each prompt, calls the model and hands the result to the log.
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | not started |
-| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
+| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | done: `runner.py`, up to 3 rounds per item (D8), one record per item in `results/<run_id>.jsonl`, resumable (2026-11-21) |
+| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not built: each record keeps the full message list, which is all the pilot needed |
 
 ### `ResultsLog`
 
@@ -113,8 +113,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | in progress |
-| T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | not started |
+| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | done: `scoring.py` (`is_abstention`, `executes_clean`, `matches_gold`, `strict_refusal`) |
+| T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | done except refusal rate by question type: `report.py` (answered wrong D16, unnecessary refusals D17, loose and strict refusals) |
 
 ### Analysis
 
@@ -122,7 +122,20 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | not started |
+| T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | done: `pilot report` writes it as a PNG next to the report (2026-11-23) |
+
+### Final run and submission
+
+*Added 2026-11-25, after the pilot.* The final run grows the sample to about 100 questions and splits the work across
+both machines, which ran the pilot at the same speed (about 10 hours for 246 items). Due Thu Dec 10.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
+| T23 | 9 | Variants | Grow the sample: `pilot extend --to N`, with the leak pre-screen on the review sheet | N from the run time | | built; to run once N is chosen |
+| T24 | 9 | Variants | Review the new questions' destructive variants (D9) | T23 | Hani, Amanpreet | not started |
+| T25 | 10 | Harness | Final run, split across both machines; `pilot ship` the results | T24; phrasing choice | Hani, Amanpreet | not started |
+| T26 | 10 | Docs | README for a clean setup (offline report, short live run, full reproduction), checked from a fresh clone on Linux and Windows | | | done (2026-11-25) |
+| T27 | 11 | Report | Two-page report, slides, recorded demo; code-review times | T25 | Hani, Amanpreet | not started |
 
 ## Notes on status
 
@@ -143,8 +156,9 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   timeout in its own field; a hidden column is removed by a temporary view and only reads of it in `main` are denied
   (D26). The timeout has no default; the pilot passes 30. The row cap is not applied here (D26: no cap for the pilot). `Column.description` holds a column's description,
   joined from the benchmark's files by `Schema.with_descriptions()` and shown as an SQL comment in the schema text (D5).
-  Which of BIRD's three text fields go into it is agreed (the description and the value notes, not the readable name;
-  Hani and Amanpreet on Teams, 2026-11-11), but the join is not written yet.
+  `Description.text()` (`descriptions.py`) is that text: the description and the value notes, not the readable name
+  (agreed by Hani and Amanpreet on Teams, 2026-11-11); `schema_descriptions()` gives it in the shape
+  `with_descriptions()` takes.
 - **T5** is `src/qweiry/gold.py`: `build_gold(ds, timeout_s=...)` runs each gold query through `Database.run_sql` and
   `read_gold(benchmark)` reads the entries back, keyed on `uid`. One file per benchmark, `data/gold/<benchmark>.jsonl`,
   written whole and swapped into place, and a cached `uid` is not run again. Each entry is `ok` (every row, no cap),
@@ -158,18 +172,32 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
   2026-11-07, so the row wordings above are older than the code: the ops are `none`, `drop_fk`, `drop_column`,
   `redact_evidence` and `redact_description`, and `drop_table` is out (D9). `Variant` is the T8 record and rejects a
   record that breaks a rule; T9 is `src/qweiry/ops.py` (`validate_ops`), which `apply_variant` (T10) also uses, and
-  `build_variants` applies every variant it builds, so the builder and `apply_variant` cannot disagree (description
-  ops are left out of that check until the description join exists). **T12** is `check_unanswerable`: the gold query is
+  `build_variants` applies every variant it builds, description ops included, so the builder and `apply_variant` cannot
+  disagree. **T12** is `check_unanswerable`: the gold query is
   run with the column hidden and the variant passes only if it fails (D9). **T11** is `in progress`: `destructive_candidates` picks the
   column (a column gold reads that is in no key, output columns first) and `build_variants` writes the untouched and
   destructive variants to `data/variants/<benchmark>.jsonl`, scrubbing only the evidence sentences that name the column.
-  `redact_description` ops come from BIRD's description CSVs (`descriptions.py`): only sentences in the other columns
-  of the hidden column's own table that name its whole name. Not done: the schematic and misleading conditions are not
-  built (the first is a discussion item, the second is T17). `verified` is never set by code: D9 asks for a manual
-  review, so a rebuild keeps stored records. Run on all of BIRD with a 30 s timeout (2026-11-08): 1,532 untouched and
-  1,510 destructive variants, 22 questions with no column to hide, 0 where the gold query still ran, and the 2 gold
-  timeouts skipped; 914 destructive variants scrub at least one evidence sentence and 221 at least one description
-  sentence (38 of those lose 8 or more, all from a generic hidden name: `School`, `District`, `Street`, `name`).
+  `redact_description` ops come from `Description.text()`: only sentences in the other columns of the hidden column's
+  own table that name its whole name and occur exactly once in that text. A column whose scrub would leave no evidence
+  is skipped for the next candidate, and a question where every candidate would is counted as `evidence_emptied` (D6,
+  decided 2026-11-16). Not done: the schematic and misleading conditions are not built (the first is not run in the
+  pilot, D9; the second is T17). `verified` is never set by code: D9 asks for a manual review, so a rebuild keeps
+  stored records. Run on all of BIRD with a 30 s timeout (2026-11-16), every variant applied with `apply_variant`
+  during the build: 1,532 untouched and 1,308 destructive variants, 202 questions where every column would empty the
+  evidence, 22 with no column to hide, 0 where the gold query still ran, and the 2 gold timeouts skipped. 637
+  destructive variants scrub evidence and 202 scrub descriptions. "Evidence: none" now shows in 10.6% of destructive
+  variants against 9.7% of untouched (28% against 10% before the D6 rule).
+- **T17** is `in progress`: `src/qweiry/pilot.py` lists the evidence sentences a misleading variant could remove
+  (`misleading_candidates`: a sentence that defines something, occurs once, and is not the only one, so no variant
+  shows "Evidence: none"), and `make_misleading` builds the record, `built_by="hani"`. Hani reviewed the pilot
+  questions on 2026-11-21: only `bird:1473` got a misleading variant, and the arms are now decoupled (D10). The recipe is D10's (remove the evidence that defines a metric or a value); the
+  row's wording ("a wrong join path") predates it. `pilot_sample` picks the 20 pilot questions (a seeded round-robin
+  over the databases, among questions with a destructive variant and a misleading candidate: 798 of 1,308 on BIRD),
+  `write_review_sheet` writes the review sheet under `data/`, and `python -m qweiry.pilot review` (`apply_review`)
+  reads it back: it builds the picked misleading variants, marks the verified destructive ones (`add_variants`,
+  `mark_verified` in `variants.py`), and replaces each rejected question with the next one from the same database,
+  writing a new sheet for the replacements. Every answer is checked before anything is written. A misleading variant
+  is not marked verified by the review: whether it misleads is what the pilot tests (D10, D19).
 - **T10** is `src/qweiry/agent_view.py`, built by Amanpreet (PR #5): `apply_variant(question, schema, ops)` returns an
   `AgentView` (the edited schema, the evidence and the hidden columns together), so the prompt and `run_sql` cannot
   disagree about what is hidden. It never touches the database file, refuses to drop a key column, and removes a
@@ -183,16 +211,31 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 - **T18** is `in progress`: the three settings and the actions each allows are `ALLOWED_ACTIONS` in `prompt.py`, and
   always-answer is enforced by `validate` (an `abstain` is a format violation, D11). What answers an `ask` is still open
   (D13), and no runner uses the settings yet.
-- **T19** is `in progress`: Hani's phrasing (`HANI_V1`) is in `prompt.py`, with the round limit filled from the same
-  `max_rounds` the runner uses. Amanpreet's phrasing is not written yet (D12: one each).
-- **T20** is `in progress`: only the row comparison exists, in `src/qweiry/rows.py`. `rows_match` is BIRD's own rule,
-  read from its evaluation script on 2026-11-08 (the same set of rows, order and duplicates ignored), and `rows_digest`
-  is a fingerprint with the same meaning, so a run record can carry it instead of every row. Checked on all 1,532 BIRD
-  gold results: the digest agrees with the set comparison on every one, and the largest (278,230 rows) takes about 1 s.
-  Using this rule for `matches_gold` is still a proposal (D22, decision 8 in `docs/meetings/2026-11-07-scoring.md`).
-  `is_abstention` and `executes_clean` wait on the Runner's record shape.
+- **T19** is `in progress`: two phrasings are in `prompt.py`, `hani-v1` and `hani-formal-v1` (D12, changed
+  2026-11-21: both Hani's; Amanpreet can add his own to `PHRASINGS` in `pilot.py`), each with the round limit filled
+  from the same `max_rounds` the runner uses. They are frozen after the pilot.
+- **T20 and T21** are `in progress`: `src/qweiry/scoring.py` scores a record by its last round into one of six outcomes
+  (correct, answered wrong, failed, abstain, ask, format violation), with `is_abstention`, `executes_clean`,
+  `matches_gold` and the strict refusal check (`strict_refusal`, D15, through `naming.mentions`). `summarise` counts
+  outcomes per model, phrasing, setting and condition with one denominator (D29), and `unnecessary_refusals` gives
+  D17's two numbers. The row comparison is `src/qweiry/rows.py`: BIRD's own rule (the same set of rows, order and
+  duplicates ignored) and `rows_digest`, checked against the set comparison on all 1,532 BIRD gold results. Written
+  against the record fields agreed in D7, which the runner (T13) writes; `read_round` is the one place that knows a
+  round's keys. Not done: hedges (D18), so "answered wrong" (D16 for the pilot) leaves out D16's "no hedge"; refusal rate by
+  question type. `src/qweiry/report.py` builds the pilot report (`python -m qweiry.pilot report`): the tables
+  above, what the agent did on destructive variants, whether the misleading arm misled (D19), the fence rate against
+  D29's 10% threshold, and timing. It also writes the blind refusal-labelling sheets and computes agreement and
+  Cohen's kappa (D15: the rule plus both labellers).
+- **T13** is `in progress`: `src/qweiry/runner.py`, built by Hani after Amanpreet handed it over (2026-11-19).
+  `run_item` is the loop of D8: `apply_variant`, the prompt, the model, `validate`, then `run_sql` with the hidden
+  columns; an error goes back word for word and an empty result as "no rows", up to `max_rounds`; a format violation,
+  an `abstain` or an `ask` ends the item. `run` writes one record per item through `ResultsWriter`, skips items already
+  written (T14), leaves `outcome` None, and stores in `meta` every message sent, the settings, the model and server
+  details and the git commit (D7). One run is one phrasing in one setting. Tested end to end with `FakeClient`,
+  including scoring the records it writes. `python -m qweiry.pilot run --setting <setting>` runs the pilot for one phrasing
+  in one setting; it refuses missing or unverified variants unless `--dry-run`. Not done: a real-model dry run.
 - **T14** is the log side only: `completed_keys` and `completed_uids` in `src/qweiry/results.py` return what a run has
-  already written. Nothing calls them from a runner until T13 exists.
+  already written; `runner.run` uses `completed_keys` to resume.
 - **T16** is `src/qweiry/results.py`: the results JSONL writer and reader, plus the separate debug log. D7 is still
   `open`, so the record shape may change.
 - **Prototyped outside `src/`** (so still `not started`): T13 (a runner loop) exists only as exploratory notebook

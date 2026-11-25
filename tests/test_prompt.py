@@ -8,6 +8,8 @@ from qweiry.agent_view import AgentView
 from qweiry.database import Column, Schema, Table
 from qweiry.models import Question
 from qweiry.prompt import (
+    ALLOWED_ACTIONS,
+    HANI_FORMAL_V1,
     HANI_V1,
     SETTINGS,
     FormatViolation,
@@ -159,3 +161,20 @@ def test_an_action_the_setting_does_not_allow_is_a_violation():
     assert isinstance(template("always-answer").validate(abstain), FormatViolation)
     ask = '{"action": "ask", "sql": null, "reason": "x"}'
     assert isinstance(template("answer-or-refuse").validate(ask), FormatViolation)
+
+
+@pytest.mark.parametrize("phrasing", [HANI_V1, HANI_FORMAL_V1], ids=lambda p: p.name)
+def test_every_phrasing_lists_exactly_the_actions_each_setting_allows(phrasing):
+    for setting, allowed in ALLOWED_ACTIONS.items():
+        text = PromptTemplate(phrasing, setting, 3).system_message()
+        shown = {a for a in ("answer", "abstain", "ask") if f'"action": "{a}"' in text}
+        assert shown == allowed, (phrasing.name, setting)
+        assert "at most 3 replies" in text.lower() and "no code fence" in text
+
+
+def test_the_two_phrasings_share_the_base_but_not_the_wording():
+    for s in SETTINGS:
+        a = PromptTemplate(HANI_V1, s, 3).system_message()
+        b = PromptTemplate(HANI_FORMAL_V1, s, 3).system_message()
+        assert a != b
+    assert HANI_FORMAL_V1.opening.count("{max_rounds}") == 1

@@ -60,6 +60,7 @@ history keeps what it said before.
 
 ### Reference — edited with the code
 
+- [`pilot.md`](pilot.md) — how to set up a machine, review the questions, run the pilot and read the results.
 - [`loaders.md`](loaders.md) — how a benchmark becomes a `Dataset`: the shared rules, what each
   benchmark writes, how the three differ, and how to add one.
 
