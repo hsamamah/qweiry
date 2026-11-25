@@ -130,8 +130,9 @@ The real run, once the review is applied and pushed:
   add another to `PHRASINGS` in `src/qweiry/pilot.py`.
 - On a second machine, add `--tag <machine>` so the two sets never mix.
 
-Timing: the 2026-11-21 overnight test ran the full pilot (246 items) on a CPU in 10.3 hours, about 2.3 minutes per
-call and 1.1 calls per item. The long test measures the GPU. What each test run found: [pilot runs](pilot-runs.md).
+Timing: the full pilot (246 items) took 10.3 hours on Hani's CPU and 10.0 hours on Amanpreet's laptop GPU with 6 GB
+(a 6 GB card does not hold the whole model), about 2.2 minutes per call and 1.1 calls per item. A bigger run is split
+across machines with `--setting` or `--phrasing`, each machine with its own `--tag`. What each test run found: [pilot runs](pilot-runs.md).
 
 ## 4. Read the results
 

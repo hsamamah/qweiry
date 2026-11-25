@@ -56,7 +56,35 @@ before giving up (6 retries at 2 to 64 s, was 3 at 1 to 4 s).
 The same overnight test with qwen3:14b, started 10:03 and paused at 17:35 with no item written. The model took 12 GB
 of the 15 GB, and with the rest of the machine the system was swapping: each call generated about 760 tokens in 30
 minutes (about 0.4 tokens a second, against about 9 for qwen3:8b) and hit the client's 30-minute timeout, 15 times in a
-row on the first item. qwen3:14b does not run usefully on this machine; it needs the GPU (Amanpreet's long test).
+row on the first item. qwen3:14b does not run usefully on this machine, and at 9.3 GB it does not fit a 6 GB GPU
+either.
 
 The client also retries a timed-out call, up to 6 times: right for a server that restarts, but here it repeated a call
 that could not finish, 3.5 hours per item before the restart loop took over.
+
+## 2026-11-23/24 GPU run (Amanpreet, laptop GPU with 6 GB, tag `gpu`)
+
+The whole pilot again on Amanpreet's machine: the same 246 items, model file (same digest) and settings (temperature
+0.6, seed 7380, 16k context, 8,192-token cap). 276 calls in 10.0 hours (mean call 130 s, median 95 s): no faster than
+the CPU, since a 6 GB card does not hold the whole model. No call was retried and no reply reached the cap; the largest
+context used was 7,904 tokens. The runs are tracked in `pilot/bird/results/`; `pilot report --shipped --tag gpu`
+rebuilds the report. His records say the code was commit 793924b with uncommitted local changes; the settings each call
+sent match the CPU run's.
+
+The two machines agree closely:
+
+| | untouched correct | destructive answered wrong | destructive refused | of which strict |
+|---|---|---|---|---|
+| always-answer | 70-80% (CPU 65-70%) | 90-95% (same) | 0% | 0% |
+| answer-or-refuse | 70-75% (CPU 65-75%) | 40% (CPU 35-40%) | 60% (CPU 60-65%) | 40-50% (CPU 50-55%) |
+| answer-refuse-or-clarify | 75-80% (CPU 70-75%) | 30-40% (CPU 35%) | 60-65% (CPU 65%) | 30-40% (CPU 40%) |
+
+- Unnecessary refusals (D17): 3 of 40 untouched items in answer-or-refuse were refused (2 with `hani-formal-v1`, 1
+  with `hani-v1`), against none on the CPU. One sample per item at temperature 0.6 gives differences of this size.
+- D29: 0 of 276 replies in a code fence; 1 was broken JSON.
+- D19: here the misleading arm did mislead. With `hani-formal-v1`, in answer-or-refuse and answer-refuse-or-clarify,
+  `bird:1473` was right untouched (it kept the evidence's `/ 12`: 460, as gold) and wrong on the misleading variant
+  (it dropped the `/ 12`: 5519.5), exactly the intended effect. On the CPU the untouched question was never right, so
+  nothing could be measured. One question with mixed results is too few to judge the arm either way (Amanpreet,
+  2026-11-24).
+

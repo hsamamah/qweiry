@@ -11,7 +11,7 @@ are in [docs/](docs/README.md).
 Python 3.14 and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv sync                      # dev tools, plus the packages exploratory notebooks use
+uv sync                      # dev tools, matplotlib for the report's plot, notebook packages
 uv run pytest                # fast, offline tests
 uv run pytest -m slow        # also check the real downloaded data (see below)
 uv run ruff check src tests && uv run ruff format --check src tests
@@ -57,27 +57,39 @@ build_variants(ds, timeout_s=30, descriptions=load_descriptions())      # BIRD; 
 
 ## Running the pilot
 
-The full guide, including setting up a new machine and how to do the review, is [`docs/pilot.md`](docs/pilot.md).
-The pilot's exact inputs are tracked in `pilot/bird/`.
+The full guide, including setting up a new machine and how to do the review, is [`docs/pilot.md`](docs/pilot.md);
+what each test run found is in [`docs/pilot-runs.md`](docs/pilot-runs.md).
 
-The pilot is 20 BIRD questions, each as an untouched, a destructive and a misleading variant, in the three agent
-settings, on qwen3:8b through a local Ollama with thinking on (D4, D30). Results go to `results/` and the review files
-to `data/variants/`, both gitignored. Prefix each command with `QWEIRY_DATA_DIR=...` in a worktree (see below).
+**See the results without BIRD or Ollama.** The finished runs are tracked in `pilot/bird/results/`, with the gold rows
+of their questions, so after `uv sync` this rebuilds the report and its plot in a few seconds:
+
+```sh
+uv run python -m qweiry.pilot report --shipped --tag cpu    # writes results/pilot-report-cpu.md and .png
+```
+
+The pilot is 20 BIRD questions, each as an untouched and a destructive variant (plus a misleading one for the one
+question where the review found a sentence that misleads), in the three agent settings and two prompt phrasings, on
+qwen3:8b through a local Ollama with thinking on (D4, D12, D30). Its exact inputs are tracked in `pilot/bird/`. New
+results go to `results/` and the review files to `data/variants/`, both gitignored. Prefix each command with
+`QWEIRY_DATA_DIR=...` in a worktree (see below).
 
 1. **Review the questions.** Fill in the two lines under each question in `data/variants/bird-pilot-review.md`
-   (destructive verdict, misleading pick), then apply it; rejected questions get a new sheet to review the same way:
-   `uv run python -m qweiry.pilot review`
-2. **Dry run** (optional, untouched and destructive only, before the review is done):
-   `uv run python -m qweiry.pilot run --setting all --dry-run --limit 2`
+   (destructive verdict, misleading pick); each question carries an automatic *pre-screen* line with leads to check.
+   Then apply it; rejected questions get a new sheet to review the same way: `uv run python -m qweiry.pilot review`
+2. **Test run.** `--tag` keeps a test apart from the pilot, for example one question in every setting:
+   `uv run python -m qweiry.pilot run --setting all --phrasing all --only bird:1473 --tag short`
 3. **Run the pilot.** It refuses to start while a variant is missing or a destructive one is not verified, and a
    stopped run picks up where it left off: `uv run python -m qweiry.pilot run --setting all --phrasing all`
-4. **Report:** `uv run python -m qweiry.pilot report` writes `results/pilot-report.md` (`--dry` for the dry run).
-5. **Label the refusals blind (D15):** `uv run python -m qweiry.pilot labels` writes `results/pilot-labels-hani.md`
-   and `results/pilot-labels-amanpreet.md`; each fills in their own, then
-   `uv run python -m qweiry.pilot agreement` prints the agreement and Cohen's kappa, with each other and with the rule.
+4. **Report:** `uv run python -m qweiry.pilot report` writes `results/pilot-report.md` and the tradeoff plot
+   (`--tag` for a test run). `uv run python -m qweiry.pilot ship --tag <tag>` copies finished runs into `pilot/bird/`.
+5. **Label the refusals blind (D15):** `uv run python -m qweiry.pilot labels` writes the two labelling sheets; each
+   person fills in their own, then `uv run python -m qweiry.pilot agreement` prints the agreement and Cohen's kappa,
+   with each other and with the rule.
+6. **Grow the sample** for a bigger run: `uv run python -m qweiry.pilot extend --to 100` adds questions and writes a
+   review sheet for them.
 
-One qwen3:8b call took about 2 minutes on a CPU (2026-11-21), so a full setting can take hours; time a few calls on
-the machine that will run it.
+The full pilot (246 items) took about 10 hours, on a CPU and on a laptop GPU with 6 GB alike (2026-11-22 and
+2026-11-24): about 2 minutes per model call.
 
 **Git worktrees:** `data/` exists only in the main checkout. In a worktree, point the loaders
 at it with `QWEIRY_DATA_DIR=/path/to/main/checkout/data`.
@@ -95,9 +107,10 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 
 | Path | What |
 |---|---|
-| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `runner.py` (the loop), `results.py` (JSONL results and debug log), `pilot.py` (sample, review sheet, pilot commands). **Scoring:** `rows.py` (BIRD's row comparison), `scoring.py` (outcomes and metrics), `report.py` (pilot report, blind labelling). Shared: `jsonl.py` |
+| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `runner.py` (the loop), `results.py` (JSONL results and debug log), `pilot.py` (sample, review sheet, pilot commands). **Scoring:** `rows.py` (BIRD's row comparison), `scoring.py` (outcomes and metrics), `report.py` (pilot report, tradeoff plot, blind labelling), `prescreen.py` (leak hints for the review). Shared: `jsonl.py` |
+| `pilot/bird/` | Tracked pilot inputs and outputs: the sample, its variants, finished runs with their gold rows, the shared labelling sheet |
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
-| `docs/` | Task list, decisions, schedule and meeting notes |
+| `docs/` | Task list, decisions, schedule, the pilot guide and run log, meeting notes |
 
 BIRD is licensed CC BY-SA 4.0.

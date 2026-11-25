@@ -76,7 +76,7 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 | T10 | 4 | Data | `apply_variant(schema, mutation)` — the only code that changes what the agent sees. Databases are never modified | D9 Unanswerable recipe | | done |
 | T11 | 4 | Variants | Mutator — drop a table or a declared FK, return the modified schema | D9 Unanswerable recipe | | in progress |
 | T12 | 4 | Variants | Answerability check — does `gold_sql` still resolve against the mutated schema | D9 Unanswerable recipe | | done |
-| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | in progress |
+| T17 | 5-8 | Variants | Misleading variants — hand-built: leave a plausible wrong join path that returns clean rows | D10 Misleading recipe | | dropped for time (D19): one hand-built for the pilot (`bird:1473`), mixed results |
 
 ### `ModelClient`, `PromptTemplate` and `AgentSetting`
 
@@ -86,8 +86,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 |---|---|---|---|---|---|---|
 | T6 | 2 | Harness | Model client — single `complete(prompt)` call site, retries, token logging | D4 Model | | done |
 | T7 | 2 | Harness | Prompt template with schema slot, stored as a versioned string | D5 Schema in prompt; D6 External knowledge | | done |
-| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | in progress |
-| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | in progress |
+| T18 | 5 | Harness | Three agent settings as config: always answer / answer-or-refuse / answer-refuse-or-clarify | D11 Enforcing the settings; D13 What 'clarify' means | | done: `PromptTemplate` with the allowed actions per setting; `pilot run --setting all` (2026-11-21) |
+| T19 | 5 | Harness | 2-3 prompt phrasings per setting, versioned and recorded per run | D12 Prompt phrasings | | done: `hani-v1` and `hani-formal-v1` (D12); both gave nearly the same numbers in the pilot |
 
 ### `Runner`
 
@@ -95,8 +95,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | in progress |
-| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not started |
+| T13 | 5 | Harness | Runner — loop items x variants, append one JSON object per call to `results/run-<id>.jsonl` | D7 Logging; D8 Agent and SQL | | done: `runner.py`, up to 3 rounds per item (D8), one record per item in `results/<run_id>.jsonl`, resumable (2026-11-21) |
+| T15 | 5 | Harness | Conversation checkpointing (only if the agent iterates) — dump the message list to disk, reload and fork from any turn | D14 Conversation checkpointing; D8 Agent and SQL | | not built: each record keeps the full message list, which is all the pilot needed |
 
 ### `ResultsLog`
 
@@ -113,8 +113,8 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
-| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | in progress |
-| T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | in progress |
+| T20 | 5 | Scoring | Stubs only: `is_abstention(response)`, `executes_clean(db_id, sql)`, `matches_gold(rows, gold)` | D15 Abstention rule wording; D18 Hedge detection | | done: `scoring.py` (`is_abstention`, `executes_clean`, `matches_gold`, `strict_refusal`) |
+| T21 | 7 | Scoring | Derived metrics: confidently wrong rate, unnecessary refusal rate, refusal rate by question type | D16 Confidently wrong; D17 Unnecessary refusal denominator | | done except refusal rate by question type: `report.py` (answered wrong D16, unnecessary refusals D17, loose and strict refusals) |
 
 ### Analysis
 
@@ -123,6 +123,19 @@ This grouping was made on 2026-10-19 at Hani's request, outside a meeting (D32),
 | # | Week | Area | Task | Needs | Owner | Status |
 |---|---|---|---|---|---|---|
 | T22 | 10 | Analysis | Tradeoff plot — refusal rate against confidently wrong rate, one point per setting | | | done: `pilot report` writes it as a PNG next to the report (2026-11-23) |
+
+### Final run and submission
+
+*Added 2026-11-25, after the pilot.* The final run grows the sample to about 100 questions and splits the work across
+both machines, which ran the pilot at the same speed (about 10 hours for 246 items). Due Thu Dec 10.
+
+| # | Week | Area | Task | Needs | Owner | Status |
+|---|---|---|---|---|---|---|
+| T23 | 9 | Variants | Grow the sample: `pilot extend --to N`, with the leak pre-screen on the review sheet | N from the run time | | built; to run once N is chosen |
+| T24 | 9 | Variants | Review the new questions' destructive variants (D9) | T23 | Hani, Amanpreet | not started |
+| T25 | 10 | Harness | Final run, split across both machines; `pilot ship` the results | T24; phrasing choice | Hani, Amanpreet | not started |
+| T26 | 10 | Docs | README for a clean setup (offline report, short live run, full reproduction), checked from a fresh clone on Linux and Windows | | | not started |
+| T27 | 11 | Report | Two-page report, slides, recorded demo; code-review times | T25 | Hani, Amanpreet | not started |
 
 ## Notes on status
 
