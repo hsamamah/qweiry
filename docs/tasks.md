@@ -134,7 +134,7 @@ both machines, which ran the pilot at the same speed (about 10 hours for 246 ite
 | T23 | 9 | Variants | Grow the sample: `pilot extend --to N`, with the leak pre-screen on the review sheet | N from the run time | | built; to run once N is chosen |
 | T24 | 9 | Variants | Review the new questions' destructive variants (D9) | T23 | Hani, Amanpreet | not started |
 | T25 | 10 | Harness | Final run, split across both machines; `pilot ship` the results | T24; phrasing choice | Hani, Amanpreet | not started |
-| T26 | 10 | Docs | README for a clean setup (offline report, short live run, full reproduction), checked from a fresh clone on Linux and Windows | | | not started |
+| T26 | 10 | Docs | README for a clean setup (offline report, short live run, full reproduction), checked from a fresh clone on Linux and Windows | | | done (2026-11-25) |
 | T27 | 11 | Report | Two-page report, slides, recorded demo; code-review times | T25 | Hani, Amanpreet | not started |
 
 ## Notes on status
