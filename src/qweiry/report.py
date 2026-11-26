@@ -272,8 +272,11 @@ def tradeoff_points(judgements: list[Judgement]) -> list[dict[str, Any]]:
 
 def plot_tradeoff(points: list[dict[str, Any]], path: Path) -> Path | None:
     """Refused against answered wrong, one panel per model: filled dots are destructive variants (refusing is right),
-    hollow dots untouched questions (refusing is unnecessary). Returns `None` when matplotlib is not installed (it is
-    in the `plots` dependency group), so the report still works without it."""
+    hollow dots untouched questions (refusing is unnecessary). Returns `None` when there is nothing to plot (a run
+    stopped before its first item) or matplotlib is not installed (it is in the `plots` dependency group), so the
+    report still works without it."""
+    if not points:
+        return None
     try:
         import matplotlib
 
