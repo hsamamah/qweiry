@@ -70,14 +70,18 @@ These are fixed now, so they cannot be picked after seeing the results.
 - **Other models:** qwen3:14b runs only if time is left over.
 - **Other benchmarks:** none. Spider 1 and Spider 2.0-lite are loaded but not run.
 
-## Code needed before the freeze
+## Code for the plan
 
-- Wilson intervals in the report tables and as error bars on the plot.
-- The paired bootstrap for differences between settings, with the counts of questions that moved.
-- Splitting the questions between machines, for example `run --part 1/2`.
-- Merging the two machines' results into one run per setting.
-- A check that refuses records from another commit or a dirty tree.
-- The report section for the 60 new questions alone, and the one by machine.
+Built 2026-11-29, before the freeze. How to run it: [pilot guide, step 5](pilot.md#5-the-final-run).
+
+- **Wilson intervals** in the report tables and as error bars on the plot (`report.wilson`).
+- **The paired bootstrap** for differences between settings, with the counts of questions that moved
+  (`report.paired_differences`, `report.moves`).
+- **Splitting the questions between machines:** `run --part 1/2` and `--part 2/2` (`pilot.split_part`).
+- **Both machines' results in one report:** each part has its own run id, and `report --tag final` reads both.
+- **One code version (D34):** `run` refuses a dirty tree, or a run file started on another commit
+  (`pilot.check_code_version`). The report lists the commits the items ran on.
+- **The robustness sections:** the new questions alone, and each machine's part (`pilot.robustness_subsets`).
 
 ## Changes after the run started
 

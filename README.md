@@ -87,6 +87,9 @@ results go to `results/` and the review files to `data/variants/`, both gitignor
    with each other and with the rule.
 6. **Grow the sample** for a bigger run: `uv run python -m qweiry.pilot extend --to 100` adds questions and writes a
    review sheet for them.
+7. **The final run** splits the questions between two machines with `--part 1/2` and `--part 2/2` on one frozen commit;
+   `report --tag final` reads both halves and adds 95% intervals and the paired comparisons of the
+   [analysis plan](docs/analysis-plan.md). Steps: [`docs/pilot.md`](docs/pilot.md#5-the-final-run).
 
 The full pilot (246 items) took about 10 hours, on a CPU and on a laptop GPU with 6 GB alike (2026-11-22 and
 2026-11-24): about 2 minutes per model call.
