@@ -160,5 +160,27 @@
    "why": "destructive rejected: races.url (.../2008_Australian_Grand_Prix) still identifies the race (and it is round 1 of 2008)"
   }
  ],
- "needs_misleading_candidate": false
+ "needs_misleading_candidate": false,
+ "pilot_uids": [
+  "bird:100",
+  "bird:1040",
+  "bird:1324",
+  "bird:785",
+  "bird:63",
+  "bird:276",
+  "bird:547",
+  "bird:915",
+  "bird:1473",
+  "bird:1258",
+  "bird:412",
+  "bird:95",
+  "bird:1022",
+  "bird:1411",
+  "bird:782",
+  "bird:60",
+  "bird:209",
+  "bird:560",
+  "bird:910",
+  "bird:1483"
+ ]
 }

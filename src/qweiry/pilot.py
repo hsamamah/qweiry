@@ -224,10 +224,12 @@ def read_pilot_variants(
 
 
 def read_sample(benchmark: str, root: Path | str | None = None) -> dict:
-    """`{"seed": int, "uids": [...], "rejected": [{"uid", "why"}, ...], "needs_misleading_candidate": bool}`."""
+    """`{"seed": int, "uids": [...], "rejected": [{"uid", "why"}, ...], "needs_misleading_candidate": bool,
+    "pilot_uids": [...]}`. `pilot_uids` are the pilot's own questions, kept when the sample grows (empty before)."""
     data = json.loads(sample_path(benchmark, root).read_text(encoding="utf-8"))
     data.setdefault("rejected", [])
     data.setdefault("needs_misleading_candidate", True)
+    data.setdefault("pilot_uids", [])
     return data
 
 
@@ -238,14 +240,19 @@ def write_sample(
     rejected: list[dict[str, str]] | None = None,
     root: Path | str | None = None,
     needs_misleading_candidate: bool = True,
+    pilot_uids: list[str] | None = None,
 ) -> Path:
     """Write `sample.json`. `needs_misleading_candidate` says which questions were eligible, so later replacements
-    follow the same order; it is left out of the file when true (the first 20 questions were drawn that way)."""
+    follow the same order; it is left out of the file when true (the first 20 questions were drawn that way).
+    `pilot_uids` names the pilot's own questions once the sample has grown past them, so the report can show the new
+    questions alone (analysis plan)."""
     path = sample_path(benchmark, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"seed": seed, "uids": uids, "rejected": rejected or []}
     if not needs_misleading_candidate:
         data["needs_misleading_candidate"] = False
+    if pilot_uids:
+        data["pilot_uids"] = pilot_uids
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return path
 
@@ -487,7 +494,15 @@ def apply_review(
             uids[uids.index(uid)] = nxt
         outcome.rejected.append(uid)
         outcome.replacements[uid] = nxt
-    write_sample(ds.benchmark, sample["seed"], uids, rejected_log, root, needs)
+    write_sample(
+        ds.benchmark,
+        sample["seed"],
+        uids,
+        rejected_log,
+        root,
+        needs,
+        sample["pilot_uids"],
+    )
     export_pilot(ds, root)
 
     new = [u for u in outcome.replacements.values() if u]
@@ -551,6 +566,7 @@ def extend_sample(
         sample["rejected"],
         root,
         needs_misleading_candidate,
+        sample["pilot_uids"] or sample["uids"],
     )
     export_pilot(ds, root)
     sheet = write_review_sheet(
@@ -658,24 +674,92 @@ QWEN3_SAMPLING = {
 
 
 def run_name(
-    phrasing: str, setting: str, *, dry: bool = False, tag: str | None = None
+    phrasing: str,
+    setting: str,
+    *,
+    dry: bool = False,
+    tag: str | None = None,
+    part: tuple[int, int] | None = None,
 ) -> str:
-    """`pilot-<phrasing>-<setting>[-<tag>][-dry]`: a tag keeps a test run (`short`, `gpu`) apart from the pilot."""
+    """`pilot-<phrasing>-<setting>[-<tag>][-part<k>of<n>][-dry]`: a tag keeps a test run (`short`, `gpu`) apart from
+    the pilot, and a part names one machine's share of the questions (`run --part 1/2`)."""
     return (
         f"pilot-{phrasing}-{setting}"
         + (f"-{tag}" if tag else "")
+        + (f"-part{part[0]}of{part[1]}" if part else "")
         + ("-dry" if dry else "")
     )
+
+
+_PART = re.compile(r"-part(\d+)of(\d+)(?=(-dry)?$)")
+
+
+def run_part(run_id: str) -> tuple[int, int] | None:
+    """The part a run id names (`...-part1of2` -> (1, 2)), or None for a run over every question."""
+    m = _PART.search(run_id)
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def pilot_run_ids(
     names: list[str], *, dry: bool = False, tag: str | None = None
 ) -> list[str]:
-    """The run ids among `names` (results file stems) that belong to one set: dry or not, and this tag or none."""
+    """The run ids among `names` (results file stems) that belong to one set: dry or not, and this tag or none. The
+    parts of a split run belong to its set, so the report reads both machines' shares together."""
     wanted = {
         run_name(p, s, dry=dry, tag=tag) for p in PHRASINGS for s in ALLOWED_ACTIONS
     }
-    return sorted(n for n in names if n in wanted)
+    return sorted(
+        n
+        for n in names
+        if n in wanted or (run_part(n) and _PART.sub("", n, count=1) in wanted)
+    )
+
+
+def parse_part(text: str) -> tuple[int, int]:
+    """`"1/2"` -> (1, 2): part 1 of 2."""
+    m = re.fullmatch(r"(\d+)/(\d+)", text)
+    if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+        raise ValueError(f"a part is k/n with 1 <= k <= n, got {text!r}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def split_part(uids: list[str], part: tuple[int, int]) -> list[str]:
+    """One machine's share of the questions: every n-th question from the k-th, in sample order. Interleaving gives each
+    part some of the pilot's questions and some new ones, from every database, so a machine is never one kind of
+    question."""
+    k, n = part
+    return uids[k - 1 :: n]
+
+
+def check_code_version(
+    version: dict,
+    run_ids: list[str],
+    *,
+    allow_dirty: bool = False,
+    root: Path | str | None = None,
+) -> None:
+    """Refuse to start when the records would not name one exact code version (D34, analysis plan): uncommitted
+    changes (unless `allow_dirty`, for dry and test runs), or a run file already started on another commit, which a
+    resume would mix with this one. Raises ValueError saying what to do."""
+    from qweiry.results import read_results, results_path
+
+    if version.get("dirty") and not allow_dirty:
+        raise ValueError(
+            "the working tree has uncommitted changes; commit or stash them, or pass --allow-dirty for a test run"
+        )
+    for run_id in run_ids:
+        if not results_path(run_id, root).exists():
+            continue
+        commits = {
+            (r.meta.get("harness") or {}).get("commit")
+            for r in read_results(run_id, root).records
+        }
+        other = commits - {version.get("commit")}
+        if other:
+            raise ValueError(
+                f"{run_id} was started on commit {min(map(str, other))[:7]}, not this one "
+                f"({str(version.get('commit'))[:7]}); finish it on that commit or use another --tag"
+            )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -728,7 +812,20 @@ def main(argv: list[str] | None = None) -> None:
         "--tag",
         help="name a test run, e.g. short or gpu: pilot-<phrasing>-<setting>-<tag>",
     )
-    r.add_argument("--run-id", help="default: pilot-<phrasing>-<setting>[-<tag>][-dry]")
+    r.add_argument(
+        "--part",
+        type=parse_part,
+        help="run one machine's share of the questions, e.g. 1/2 on one machine and 2/2 on the other",
+    )
+    r.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="run with uncommitted changes (a real run refuses them: every record must name its code, D34)",
+    )
+    r.add_argument(
+        "--run-id",
+        help="default: pilot-<phrasing>-<setting>[-<tag>][-part<k>of<n>][-dry]",
+    )
     for name, text in (
         ("report", "score the pilot runs and write results/pilot-report.md"),
         ("labels", "write the blind refusal-labelling sheets (D15)"),
@@ -804,7 +901,7 @@ def main(argv: list[str] | None = None) -> None:
     import time
 
     from qweiry.model_client import OllamaClient
-    from qweiry.runner import RunSettings, run
+    from qweiry.runner import RunSettings, harness_version, run
 
     variants = read_pilot_variants("bird")
     uids = read_sample("bird")["uids"]
@@ -815,6 +912,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"not pilot questions: {unknown}")
         uids = [u for u in uids if u in wanted]
     uids = uids[: args.limit]
+    if args.part:
+        uids = split_part(uids, args.part)
     ids = pilot_variant_ids(
         variants, uids, tuple(args.conditions.split(",")), dry_run=args.dry_run
     )
@@ -833,11 +932,23 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(
             "--run-id names one run; leave it out with --setting all or --phrasing all"
         )
+    run_ids = [
+        args.run_id
+        or run_name(phrasing, setting, dry=args.dry_run, tag=args.tag, part=args.part)
+        for phrasing in phrasings
+        for setting in settings
+    ]
+    try:
+        check_code_version(
+            harness_version(), run_ids, allow_dirty=args.dry_run or args.allow_dirty
+        )
+    except ValueError as e:
+        parser.error(str(e))
     start = time.monotonic()
     for phrasing in phrasings:
         for setting in settings:
             run_id = args.run_id or run_name(
-                phrasing, setting, dry=args.dry_run, tag=args.tag
+                phrasing, setting, dry=args.dry_run, tag=args.tag, part=args.part
             )
             template = PromptTemplate(PHRASINGS[phrasing], setting, args.max_rounds)
             t = time.monotonic()
