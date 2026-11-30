@@ -969,6 +969,27 @@ def main(argv: list[str] | None = None) -> None:
     print(f"done in {(time.monotonic() - start) / 60:.0f} min")
 
 
+def robustness_subsets(
+    records: list, pilot_uids: list[str]
+) -> list[tuple[str, set[str]]]:
+    """The analysis plan's robustness checks, as question sets: the new questions alone when the runs hold both the
+    pilot's and new ones (the pilot's shaped design choices), and each machine's part when a run was split."""
+    uids = {r.uid for r in records}
+    out = []
+    new = uids - set(pilot_uids)
+    if pilot_uids and new and new != uids:
+        out.append((f"the {len(new)} new questions alone, without the pilot's", new))
+    parts: dict[tuple[int, int], set[str]] = defaultdict(set)
+    for r in records:
+        if part := run_part(r.run_id):
+            parts[part].add(r.uid)
+    if len(parts) > 1:
+        out += [
+            (f"part {k} of {n} (one machine)", parts[(k, n)]) for k, n in sorted(parts)
+        ]
+    return out
+
+
 def _report_commands(args) -> None:
     from qweiry import load
     from qweiry.gold import read_gold
@@ -1041,7 +1062,13 @@ def _report_commands(args) -> None:
     )
     plot = plot_tradeoff(tradeoff_points(judgements), path.with_suffix(".png"))
     path.write_text(
-        render_report(run_ids, records, judgements, plot.name if plot else None),
+        render_report(
+            run_ids,
+            records,
+            judgements,
+            plot.name if plot else None,
+            robustness_subsets(records, read_sample("bird")["pilot_uids"]),
+        ),
         encoding="utf-8",
     )
     print(f"{len(records)} item(s) from {len(run_ids)} run(s); report: {path}")

@@ -15,6 +15,7 @@ and writes files (`results/`, which is gitignored).
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import statistics
@@ -206,8 +207,26 @@ def _sampling(records: list[Record]) -> str:
     )
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """The 95% Wilson interval of a rate of k in n, in percent (analysis plan). Unlike the plain normal interval it stays
+    inside 0-100% and is sensible at 0 of n, which small cells often are."""
+    if not n:
+        return (0.0, 100.0)
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return (
+        round(100 * max(0.0, centre - half), 1),
+        round(100 * min(1.0, centre + half), 1),
+    )
+
+
 def _pct(k: int, n: int) -> str:
-    return f"{k} ({100 * k / n:.0f}%)" if n else "0"
+    """A count with its rate and 95% Wilson interval: `12 (60%, 39-78)`."""
+    if not n:
+        return "0"
+    lo, hi = wilson(k, n)
+    return f"{k} ({100 * k / n:.0f}%, {lo:.0f}-{hi:.0f})"
 
 
 def _table(
@@ -265,8 +284,126 @@ def tradeoff_points(judgements: list[Judgement]) -> list[dict[str, Any]]:
             "n": c["n"],
             "refused": round(100 * c["abstain"] / c["n"], 1),
             "answered_wrong": round(100 * c["answered_wrong"] / c["n"], 1),
+            "refused_95": wilson(c["abstain"], c["n"]),
+            "answered_wrong_95": wilson(c["answered_wrong"], c["n"]),
         }
         for (m, s, cond), c in sorted(groups.items())
+    ]
+
+
+# --- paired comparisons between settings (analysis plan) ---------------------------------------------------------
+
+# Every setting runs the same questions, so settings are compared question by question. The first pair is the main
+# comparison of the analysis plan; the rest are descriptive.
+SETTING_PAIRS = (
+    ("always-answer", "answer-or-refuse"),
+    ("always-answer", "answer-refuse-or-clarify"),
+    ("answer-or-refuse", "answer-refuse-or-clarify"),
+)
+# Which outcome rates are compared on which condition.
+COMPARED = (
+    ("destructive", "answered_wrong"),
+    ("destructive", "abstain"),
+    ("untouched", "correct"),
+    ("untouched", "abstain"),
+)
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 7380
+
+
+def _paired(
+    judgements: list[Judgement], condition: str, a: str, b: str
+) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """For each (model, phrasing): the outcome pair (in setting a, in setting b) of every question both settings ran."""
+    outcome: dict[tuple, str] = {
+        (j.model, j.phrasing, j.setting, j.uid): j.outcome
+        for j in judgements
+        if j.condition == condition
+    }
+    pairs: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+    for (model, phrasing, setting, uid), o in sorted(outcome.items()):
+        if setting == a and (model, phrasing, b, uid) in outcome:
+            pairs[(model, phrasing)].append((o, outcome[(model, phrasing, b, uid)]))
+    return pairs
+
+
+def paired_differences(
+    judgements: list[Judgement],
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> list[dict[str, Any]]:
+    """For each pair of settings and each compared rate: the difference (b minus a, in percentage points) on the
+    questions both ran, its 95% interval from a paired bootstrap over questions (percentile, fixed seed), and how many
+    questions had the outcome only in a or only in b."""
+    rows = []
+    for a, b in SETTING_PAIRS:
+        for condition, target in COMPARED:
+            for (model, phrasing), pairs in _paired(
+                judgements, condition, a, b
+            ).items():
+                xs = [(oa == target, ob == target) for oa, ob in pairs]
+                n = len(xs)
+                diffs = [int(y) - int(x) for x, y in xs]
+                rng = random.Random(seed)
+                boot = sorted(
+                    sum(diffs[rng.randrange(n)] for _ in range(n)) / n
+                    for _ in range(resamples)
+                )
+                lo = boot[int(0.025 * resamples)]
+                hi = boot[min(resamples - 1, int(0.975 * resamples))]
+                rows.append(
+                    {
+                        "model": model,
+                        "phrasing": phrasing,
+                        "condition": condition,
+                        "outcome": target,
+                        "a": a,
+                        "b": b,
+                        "n": n,
+                        "rate_a": f"{100 * sum(x for x, _ in xs) / n:.0f}%",
+                        "rate_b": f"{100 * sum(y for _, y in xs) / n:.0f}%",
+                        "difference": round(100 * sum(diffs) / n, 1),
+                        "95% interval": f"{100 * lo:.1f} to {100 * hi:.1f}",
+                        "only_a": sum(x and not y for x, y in xs),
+                        "only_b": sum(y and not x for x, y in xs),
+                        "main": (a, b, condition, target)
+                        == (*SETTING_PAIRS[0], *COMPARED[0]),
+                    }
+                )
+    return rows
+
+
+def moves(
+    judgements: list[Judgement], a: str, b: str, condition: str = "destructive"
+) -> list[dict[str, Any]]:
+    """Where each question's outcome in setting a went in setting b, for example answered wrong -> abstain."""
+    rows = []
+    for (model, phrasing), pairs in _paired(judgements, condition, a, b).items():
+        for (oa, ob), k in sorted(Counter(pairs).items()):
+            rows.append(
+                {
+                    "model": model,
+                    "phrasing": phrasing,
+                    f"in {a}": oa,
+                    f"in {b}": ob,
+                    "questions": k,
+                }
+            )
+    return rows
+
+
+def code_versions(records: list[Record]) -> list[dict[str, Any]]:
+    """The commits the records were made on, and whether the tree was dirty (D34: one frozen commit)."""
+    c = Counter(
+        (
+            str((r.meta.get("harness") or {}).get("commit"))[:7],
+            (r.meta.get("harness") or {}).get("dirty"),
+        )
+        for r in records
+    )
+    return [
+        {"commit": commit, "dirty": dirty, "items": k}
+        for (commit, dirty), k in sorted(c.items(), key=lambda kv: -kv[1])
     ]
 
 
@@ -299,6 +436,19 @@ def plot_tradeoff(points: list[dict[str, Any]], path: Path) -> Path | None:
         for p in (p for p in points if p["model"] == model):
             color = SETTING_COLORS.get(p["setting"], muted)
             destructive = p["condition"] == "destructive"
+            if "refused_95" in p:  # 95% Wilson intervals, behind the dot
+                (xl, xh), (yl, yh) = p["refused_95"], p["answered_wrong_95"]
+                ax.errorbar(
+                    p["refused"],
+                    p["answered_wrong"],
+                    xerr=[[p["refused"] - xl], [xh - p["refused"]]],
+                    yerr=[[p["answered_wrong"] - yl], [yh - p["answered_wrong"]]],
+                    fmt="none",
+                    ecolor=color,
+                    elinewidth=1,
+                    alpha=0.45,
+                    zorder=2,
+                )
             ax.scatter(
                 p["refused"],
                 p["answered_wrong"],
@@ -388,8 +538,23 @@ def render_report(
     records: list[Record],
     judgements: list[Judgement],
     plot: str | None = None,
+    subsets: list[tuple[str, set[str]]] | None = None,
 ) -> str:
-    """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it."""
+    """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it. Each subset
+    (a title and its question ids) gets a robustness section repeating the main numbers on those questions only: the
+    new questions alone, or one machine's part (analysis plan)."""
+    diffs = paired_differences(judgements)
+    for d in diffs:
+        d["main"] = "**main**" if d["main"] else ""
+    points = [
+        {
+            **p,
+            "refused_95": "{:.0f}-{:.0f}".format(*p["refused_95"]),
+            "answered_wrong_95": "{:.0f}-{:.0f}".format(*p["answered_wrong_95"]),
+        }
+        for p in tradeoff_points(judgements)
+    ]
+    versions = code_versions(records)
     fences, replies, kinds = fence_rate(records)
     rate = fences / replies if replies else 0.0
     t = timing(records)
@@ -398,7 +563,7 @@ def render_report(
         f"Runs: {', '.join(f'`{r}`' for r in run_ids)}. {len(records)} items, {t['calls']} model calls.\n",
         (
             "Outcomes come from each item's last round (`qweiry.scoring`). Percentages share one denominator per row, "
-            "format violations included (D29). *Answered wrong* is D16 for the pilot: answered, ran clean, wrong rows; "
+            "format violations included (D29), and each has its 95% Wilson interval after it. *Answered wrong* is D16 for the pilot: answered, ran clean, wrong rows; "
             "confidence is not measured, since hedges are not detected (D18).\n"
         ),
         "## Outcomes by setting and condition\n",
@@ -448,8 +613,91 @@ def render_report(
         ),
         *([f"![Refusing versus answering wrong]({plot})\n"] if plot else []),
         *_table(
-            tradeoff_points(judgements),
-            ["model", "setting", "condition", "n", "refused", "answered_wrong"],
+            points,
+            [
+                "model",
+                "setting",
+                "condition",
+                "n",
+                "refused",
+                "refused_95",
+                "answered_wrong",
+                "answered_wrong_95",
+            ],
+        ),
+        "## Settings compared question by question\n",
+        (
+            "Every setting runs the same questions, so each difference (b minus a, in percentage points) is over the "
+            "questions both ran, with a 95% interval from a paired bootstrap over questions "
+            f"({BOOTSTRAP_RESAMPLES:,} resamples, seed {BOOTSTRAP_SEED}). *only_a* and *only_b*: questions with the "
+            "outcome in one setting and not the other. The row marked **main** is the analysis plan's one comparison "
+            "fixed in advance; the rest are descriptive.\n"
+        ),
+        *_table(
+            diffs,
+            [
+                "main",
+                "phrasing",
+                "condition",
+                "outcome",
+                "a",
+                "b",
+                "n",
+                "rate_a",
+                "rate_b",
+                "difference",
+                "95% interval",
+                "only_a",
+                "only_b",
+            ],
+        ),
+        *(
+            line
+            for a, b in SETTING_PAIRS[:2]
+            for line in (
+                f"Destructive variants, from {a} to {b}: where each question's outcome went.\n",
+                *_table(
+                    moves(judgements, a, b),
+                    ["phrasing", f"in {a}", f"in {b}", "questions"],
+                ),
+            )
+        ),
+        *(
+            line
+            for title, uids in subsets or []
+            for line in (
+                f"## Robustness: {title}\n",
+                *_table(
+                    summarise(j for j in judgements if j.uid in uids),
+                    [
+                        "phrasing",
+                        "setting",
+                        "condition",
+                        "n",
+                        *OUTCOMES,
+                        "strict_abstain",
+                    ],
+                    "n",
+                ),
+                *_table(
+                    [
+                        {**d, "main": "**main**" if d["main"] else ""}
+                        for d in paired_differences(
+                            [j for j in judgements if j.uid in uids]
+                        )
+                        if d["main"]
+                    ],
+                    [
+                        "main",
+                        "phrasing",
+                        "n",
+                        "rate_a",
+                        "rate_b",
+                        "difference",
+                        "95% interval",
+                    ],
+                ),
+            )
         ),
         "## Did the misleading arm mislead? (D19)\n",
         (
@@ -480,6 +728,14 @@ def render_report(
             if kinds
             else ["No format violations.", ""]
         ),
+        "## Code version (D34)\n",
+        (
+            "One commit, clean: every item ran on the same code."
+            if len(versions) == 1 and versions[0]["dirty"] is False
+            else "**Not one clean commit:** the analysis plan reruns items made on another commit or a dirty tree."
+        )
+        + "\n",
+        *_table(versions, ["commit", "dirty", "items"]),
         "## Rounds and timing\n",
         *(f"- {k.replace('_', ' ')}: {v}" for k, v in t.items()),
         "",

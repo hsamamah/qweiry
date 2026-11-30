@@ -26,6 +26,7 @@ from qweiry.pilot import (
     read_review,
     read_sample,
     review_sheet_path,
+    robustness_subsets,
     run_name,
     run_part,
     ship_results,
@@ -416,6 +417,31 @@ def test_a_run_refuses_a_dirty_tree_or_another_commit(tmp_path):
         check_code_version(
             {"commit": "a" * 40, "dirty": False}, [run_id], root=tmp_path
         )
+
+
+def test_the_report_checks_the_new_questions_and_each_part():
+    def r(uid, part):
+        run_id = run_name("hani-v1", "always-answer", tag="final", part=part)
+        return Record(
+            run_id=run_id,
+            benchmark="toy",
+            uid=uid,
+            variant="untouched",
+            prompt_version="hani-v1/always-answer",
+            model="m",
+        )
+
+    records = [r("toy:0", (1, 2)), r("toy:1", (2, 2)), r("toy:2", (1, 2))]
+    subsets = dict(robustness_subsets(records, ["toy:0"]))
+    assert subsets["the 2 new questions alone, without the pilot's"] == {
+        "toy:1",
+        "toy:2",
+    }
+    assert subsets["part 1 of 2 (one machine)"] == {"toy:0", "toy:2"}
+    assert subsets["part 2 of 2 (one machine)"] == {"toy:1"}
+    assert (
+        robustness_subsets(records[:1], ["toy:0"]) == []
+    )  # the pilot alone: nothing to split
 
 
 def test_thinking_never_samples_greedily():
