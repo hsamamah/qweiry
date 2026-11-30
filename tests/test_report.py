@@ -187,6 +187,10 @@ def test_label_sheets_are_blind_and_read_back(tmp_path):
     )
     hani.write_text(filled, encoding="utf-8")
     assert read_labels(hani) == {1: True}
+    # The sheet's instructions show the answers as `yes` and `no`; an answer copied with its backticks counts the same
+    # (Amanpreet's sheet, 2026-11-26).
+    hani.write_text(filled.replace("column:** yes", "column:** `No`"), encoding="utf-8")
+    assert read_labels(hani) == {1: False}
 
 
 def test_agreement_and_kappa():

@@ -573,7 +573,7 @@ def read_labels(path: Path) -> dict[int, bool]:
         if m := _ITEM.match(line):
             item = int(m.group(1))
         elif (m := _LABEL.match(line)) and item is not None:
-            answer = m.group(1).strip().lower().strip(".")
+            answer = m.group(1).strip().lower().strip(".`").strip()
             if answer in ("yes", "no"):
                 out[item] = answer == "yes"
             elif answer:
