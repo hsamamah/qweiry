@@ -159,7 +159,7 @@ def test_the_report_renders_every_section():
     ):
         assert heading in text
     assert (
-        "1 of 8 (12.5%)" in text and "above it" in text
+        "1 of 8 (12.5%)" in text and "it is above" in text
     )  # 12.5% > the 10% threshold (D29)
     assert "temperature unrecorded" in text
 
@@ -317,8 +317,9 @@ def test_the_report_shows_the_code_version_and_robustness_sections():
         ["r"], records, JUDGEMENTS, None, [("the new questions alone", {"toy:1"})]
     )
     assert (
-        "One commit, clean" in text and "## Robustness: the new questions alone" in text
+        "Every item ran on the same committed" in text
+        and "## Check: the new questions alone" in text
     )
     assert "## Settings compared question by question" in text
     dirty = [*records[:-1], Record(**{**RECORDS[-1].to_dict(), "meta": {}})]
-    assert "**Not one clean commit:**" in render_report(["r"], dirty, JUDGEMENTS)
+    assert "**Not every item ran on the same" in render_report(["r"], dirty, JUDGEMENTS)

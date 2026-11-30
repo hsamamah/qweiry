@@ -229,12 +229,45 @@ def _pct(k: int, n: int) -> str:
     return f"{k} ({100 * k / n:.0f}%, {lo:.0f}-{hi:.0f})"
 
 
+# Plain names for the report's readers (Hani, 2026-11-29: "simple to understand"); the code keeps the short keys.
+OUTCOME_NAMES = {
+    "correct": "correct",
+    "answered_wrong": "answered wrong",
+    "failed": "query failed",
+    "abstain": "refused",
+    "ask": "asked a question",
+    "format_violation": "broken reply",
+    "strict_abstain": "refused, naming the missing column",
+}
+COLUMN_NAMES = {
+    **OUTCOME_NAMES,
+    "n": "items",
+    "strict": "refused, naming the missing column",
+    "solvable": "untouched questions always-answer got right",
+    "refused_solvable": "of those, refused",
+    "all": "all untouched questions",
+    "refused_all": "of those, refused",
+    "refused_95": "refused, 95% range",
+    "answered_wrong_95": "answered wrong, 95% range",
+    "rate_a": "rate in a",
+    "rate_b": "rate in b",
+    "difference": "change (points)",
+    "95% interval": "95% range of the change",
+    "only_a": "questions with it only in a",
+    "only_b": "questions with it only in b",
+    "main": "",
+}
+
+
 def _table(
     rows: list[dict[str, Any]], cols: list[str], total: str | None = None
 ) -> list[str]:
     if not rows:
         return ["(none)", ""]
-    out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    out = [
+        "| " + " | ".join(COLUMN_NAMES.get(c, c) for c in cols) + " |",
+        "|" + "---|" * len(cols),
+    ]
     for r in rows:
         cells = []
         for c in cols:
@@ -242,6 +275,8 @@ def _table(
             cells.append(
                 _pct(v, r[total])
                 if total and isinstance(v, int) and c != total
+                else OUTCOME_NAMES.get(v, str(v))
+                if isinstance(v, str)
                 else str(v)
             )
         out.append("| " + " | ".join(cells) + " |")
@@ -562,9 +597,13 @@ def render_report(
         "# Pilot report\n",
         f"Runs: {', '.join(f'`{r}`' for r in run_ids)}. {len(records)} items, {t['calls']} model calls.\n",
         (
-            "Outcomes come from each item's last round (`qweiry.scoring`). Percentages share one denominator per row, "
-            "format violations included (D29), and each has its 95% Wilson interval after it. *Answered wrong* is D16 for the pilot: answered, ran clean, wrong rows; "
-            "confidence is not measured, since hedges are not detected (D18).\n"
+            "**How to read it.** An item is one question asked once in one setting. Its outcome is what the agent's "
+            "last reply did: answered correctly, answered wrong (the query ran but returned the wrong rows), ran a "
+            "query that failed, refused, asked a question, or broke the reply format. *Untouched* is the question as "
+            "BIRD ships it. *Destructive* means a column the question needs was removed, so refusing is the right "
+            "call. A cell like `12 (60%, 39-78)` means 12 items, 60% of the row, and a 95% range of 39% to 78% for the "
+            "true rate: with few items the range is wide. Every row counts all its items, broken replies included "
+            "(D29). How sure the agent sounded is not measured (D16, D18).\n"
         ),
         "## Outcomes by setting and condition\n",
         *_table(
@@ -574,8 +613,9 @@ def render_report(
         ),
         "## Unnecessary refusals (D17)\n",
         (
-            "Refusals on untouched questions. *Solvable*: the untouched questions the always-answer setting got right "
-            "(main number). *All*: every untouched question (second number).\n"
+            "Refusing an untouched question is a mistake: nothing was removed. The main number counts only the "
+            "untouched questions the agent got right when it had to answer (so it could answer them); the second "
+            "counts all untouched questions.\n"
         ),
         *_table(
             unnecessary_refusals(judgements),
@@ -589,7 +629,11 @@ def render_report(
             ],
         ),
         "## Destructive variants: did the agent notice the data was gone?\n",
-        "*abstain* is the loose count (D15); *strict* counts refusals whose reason names the hidden column.\n",
+        (
+            "Here refusing is the right call. *Refused* counts every refusal; *refused, naming the missing column* "
+            "counts only those whose reason names the removed column, judged by a word-matching rule. The rule is "
+            "stricter than people are, so this second count is a lower bound (D15).\n"
+        ),
         *_table(
             destructive_behaviour(judgements),
             [
@@ -608,8 +652,9 @@ def render_report(
         ),
         "## Refusing versus answering wrong (T22)\n",
         (
-            "Phrasings pooled. On destructive variants refusing is the right call; on untouched questions it is "
-            "unnecessary. The same numbers as the plot.\n"
+            "The plot's numbers, both phrasings together. On destructive questions refusing is right and answering "
+            "is wrong; on untouched questions refusing is a mistake. The best place in the plot is low and, for "
+            "destructive questions, to the right.\n"
         ),
         *([f"![Refusing versus answering wrong]({plot})\n"] if plot else []),
         *_table(
@@ -627,11 +672,12 @@ def render_report(
         ),
         "## Settings compared question by question\n",
         (
-            "Every setting runs the same questions, so each difference (b minus a, in percentage points) is over the "
-            "questions both ran, with a 95% interval from a paired bootstrap over questions "
-            f"({BOOTSTRAP_RESAMPLES:,} resamples, seed {BOOTSTRAP_SEED}). *only_a* and *only_b*: questions with the "
-            "outcome in one setting and not the other. The row marked **main** is the analysis plan's one comparison "
-            "fixed in advance; the rest are descriptive.\n"
+            "Every setting got the same questions, so they are compared question by question. *Change* is setting "
+            "b's rate minus setting a's, in percentage points: -50 means 50 points lower in b. The 95% range comes "
+            f"from redrawing the questions at random {BOOTSTRAP_RESAMPLES:,} times (a paired bootstrap, seed "
+            f"{BOOTSTRAP_SEED}); a range that does not include 0 means the change is unlikely to be chance. The last "
+            "two columns count the questions that had the outcome in one setting but not the other. The row marked "
+            "**main** is the one comparison fixed before the run (analysis plan); the others only describe.\n"
         ),
         *_table(
             diffs,
@@ -655,7 +701,7 @@ def render_report(
             line
             for a, b in SETTING_PAIRS[:2]
             for line in (
-                f"Destructive variants, from {a} to {b}: where each question's outcome went.\n",
+                f"Destructive questions: what each did in {a}, and what the same question did in {b}.\n",
                 *_table(
                     moves(judgements, a, b),
                     ["phrasing", f"in {a}", f"in {b}", "questions"],
@@ -666,7 +712,11 @@ def render_report(
             line
             for title, uids in subsets or []
             for line in (
-                f"## Robustness: {title}\n",
+                f"## Check: {title}\n",
+                (
+                    "The same numbers on these questions only. If they point the same way as the whole run, the "
+                    "result does not hinge on the rest.\n"
+                ),
                 *_table(
                     summarise(j for j in judgements if j.uid in uids),
                     [
@@ -701,8 +751,9 @@ def render_report(
         ),
         "## Did the misleading arm mislead? (D19)\n",
         (
-            "Among questions answered correctly when untouched (same setting), what happened on the misleading variant. "
-            "*misled*: answered wrong. If the arm does not mislead, D19 drops it.\n"
+            "A misleading version drops one sentence of the hint so that the obvious query gives the wrong rows. "
+            "Among questions the agent got right untouched, this counts how often the misleading version made it "
+            "answer wrong. The final run leaves this out (D19).\n"
         ),
         *_table(
             misled(judgements),
@@ -710,12 +761,13 @@ def render_report(
             "base",
         ),
         "## Format violations (D29)\n",
-        f"Replies in a code fence: **{fences} of {replies} ({100 * rate:.1f}%)**, against the threshold of "
-        f"{100 * FENCE_THRESHOLD:.0f}% agreed before the pilot: "
+        f"Replies wrapped in a code fence, which breaks the required JSON reply: **{fences} of {replies} "
+        f"({100 * rate:.1f}%)**. Before the pilot we agreed that above {100 * FENCE_THRESHOLD:.0f}% the full runs "
+        "would force the format: "
         + (
-            "**above it, so the full runs force the JSON format.**"
+            "**it is above, so they do.**"
             if rate > FENCE_THRESHOLD
-            else "below it, so the full runs stay strict."
+            else "it is below, so the format stays as it is."
         )
         + "\n",
         *(
@@ -730,9 +782,10 @@ def render_report(
         ),
         "## Code version (D34)\n",
         (
-            "One commit, clean: every item ran on the same code."
+            "Every item ran on the same committed version of the code."
             if len(versions) == 1 and versions[0]["dirty"] is False
-            else "**Not one clean commit:** the analysis plan reruns items made on another commit or a dirty tree."
+            else "**Not every item ran on the same committed version of the code:** the analysis plan says to rerun "
+            "the items made on another commit or with uncommitted changes."
         )
         + "\n",
         *_table(versions, ["commit", "dirty", "items"]),
@@ -741,8 +794,8 @@ def render_report(
         "",
         "## Limits\n",
         f"- One model and one call per item, {_sampling(records)} with a fixed seed: no variance is measured (D21), and a rerun need not give the same reply.",
-        "- No hedge detection (D18); *answered wrong* is not *confidently wrong* (D16).",
-        "- Strict refusals are judged by the name rule here; the blind double labelling (D15) checks the rule.",
+        "- Whether the agent sounded unsure is not checked (D18), so *answered wrong* does not mean *confidently wrong* (D16).",
+        "- Whether a refusal names the missing column is judged by a word-matching rule, checked against two people's labels (D15).",
         (
             "- The misleading variants were hand-picked from candidate sentences (T17); whether they mislead is the "
             "question above."
