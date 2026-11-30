@@ -934,11 +934,12 @@ def _report_commands(args) -> None:
         encoding="utf-8",
     )
     print(f"{len(records)} item(s) from {len(run_ids)} run(s); report: {path}")
-    print(
-        f"plot: {plot}"
-        if plot
-        else "no plot: matplotlib is not installed (uv sync installs it)"
-    )
+    if plot:
+        print(f"plot: {plot}")
+    elif not judgements:
+        print("no plot: no items to plot")
+    else:
+        print("no plot: matplotlib is not installed (uv sync installs it)")
 
 
 if __name__ == "__main__":

@@ -236,3 +236,10 @@ def test_the_plot_is_written_and_the_report_links_it(tmp_path):
     assert (
         "## Refusing versus answering wrong (T22)" in text and "](report.png)" in text
     )
+
+
+def test_a_run_with_no_items_gives_no_plot_and_still_a_report(tmp_path):
+    # A run stopped before its first item (2026-11-25: a call timed out) used to crash matplotlib with zero panels.
+    assert plot_tradeoff([], tmp_path / "report.png") is None
+    assert not (tmp_path / "report.png").exists()
+    assert render_report(["r"], [], [], None)
