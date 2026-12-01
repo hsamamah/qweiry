@@ -71,7 +71,7 @@
   "bird:182",
   "bird:1485",
   "bird:512",
-  "bird:882",
+  "bird:871",
   "bird:1433",
   "bird:4",
   "bird:220",
@@ -390,6 +390,34 @@
   {
    "uid": "bird:992",
    "why": "destructive rejected: drivers.url (.../Nico_Rosberg) holds the forename and is in the gold's own output, so every gold forename is rebuilt"
+  },
+  {
+   "uid": "bird:882",
+   "why": "destructive rejected: races.url (.../2008_Singapore_Grand_Prix) and circuits.country = 'Singapore' both give the gold first year 2008"
+  },
+  {
+   "uid": "bird:894",
+   "why": "destructive rejected: lapTimes.time stores the same lap as text (1:07.411 = 67411 ms), giving the gold driver Lewis Hamilton and the Austrian Grand Prix"
+  },
+  {
+   "uid": "bird:866",
+   "why": "destructive rejected: drivers.url (./wiki/<Forename>_<Surname>) is in the gold's own output and holds every forename"
+  },
+  {
+   "uid": "bird:922",
+   "why": "destructive rejected: the question asks what time the race took place, and races.time (13:00:00) is still visible, so it is answerable without the hidden date"
+  },
+  {
+   "uid": "bird:955",
+   "why": "destructive rejected: results.position equals positionOrder for every winner, so the gold query with position gives the identical result"
+  },
+  {
+   "uid": "bird:884",
+   "why": "destructive rejected: races.url holds every race name (976 of 976), giving the gold names"
+  },
+  {
+   "uid": "bird:942",
+   "why": "destructive rejected: drivers.url (.../Lewis_Hamilton) and driverRef 'hamilton' pick out Lewis Hamilton, giving the gold average"
   }
  ],
  "needs_misleading_candidate": false,
