@@ -50,8 +50,9 @@ The report's Controls section lists these in one place.
 - **A hidden column fails exactly like a missing one,** so the agent cannot tell it was hidden. This is checked by
   tests: `tests/test_database.py::test_hidden_column_fails_exactly_like_a_missing_one` and
   `tests/test_runner.py::test_a_hidden_column_fails_like_a_missing_one_and_the_error_goes_back`.
-- **The hand review (D9)** of every destructive variant, with a 5-question overlap that both reviewers do on their
-  own and compare before splitting the rest.
+- **The review (D9)** of every destructive variant: the pilot's 20 by Hani with Claude, the 60 new ones by Claude at
+  Hani's request (125 reviewed, 65 rejected), each route run on the database. Amanpreet reviews 5 of them on his own
+  as a check.
 - **The label agreement (D15)** on the pilot's refusals: 86.3% between the labellers.
 - **One code version and one model file (D34):** `run` refuses uncommitted changes and a run file started on another
   commit. The report lists, for every item, the commit, the model file's digest and the Ollama version.
