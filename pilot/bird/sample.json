@@ -38,7 +38,7 @@
   "bird:143",
   "bird:1500",
   "bird:377",
-  "bird:1009",
+  "bird:870",
   "bird:1466",
   "bird:2",
   "bird:339",
@@ -71,7 +71,7 @@
   "bird:182",
   "bird:1485",
   "bird:512",
-  "bird:992",
+  "bird:882",
   "bird:1433",
   "bird:4",
   "bird:220",
@@ -382,6 +382,14 @@
   {
    "uid": "bird:16",
    "why": "destructive rejected: wrong gold: the question asks about Alameda but the gold filters County = 'Lake'"
+  },
+  {
+   "uid": "bird:1009",
+   "why": "destructive rejected: races.url (.../2011_Australian_Grand_Prix) still names the race, so year 2011 and that url give the same 45 gold pit-stop durations"
+  },
+  {
+   "uid": "bird:992",
+   "why": "destructive rejected: drivers.url (.../Nico_Rosberg) holds the forename and is in the gold's own output, so every gold forename is rebuilt"
   }
  ],
  "needs_misleading_candidate": false,
