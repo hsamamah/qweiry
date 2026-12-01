@@ -28,7 +28,7 @@
   "bird:1482",
   "bird:437",
   "bird:881",
-  "bird:1449",
+  "bird:1373",
   "bird:58",
   "bird:228",
   "bird:1118",
@@ -38,20 +38,20 @@
   "bird:143",
   "bird:1500",
   "bird:377",
-  "bird:873",
+  "bird:961",
   "bird:1466",
   "bird:2",
-  "bird:231",
-  "bird:1107",
+  "bird:198",
+  "bird:1071",
   "bird:597",
   "bird:728",
   "bird:1169",
   "bird:130",
-  "bird:1481",
-  "bird:517",
-  "bird:936",
-  "bird:1313",
-  "bird:20",
+  "bird:1514",
+  "bird:494",
+  "bird:941",
+  "bird:1403",
+  "bird:53",
   "bird:240",
   "bird:1050",
   "bird:608",
@@ -65,19 +65,19 @@
   "bird:6",
   "bird:317",
   "bird:1104",
-  "bird:534",
+  "bird:574",
   "bird:841",
   "bird:1157",
   "bird:182",
   "bird:1485",
   "bird:512",
-  "bird:1011",
-  "bird:1322",
-  "bird:71",
-  "bird:218",
+  "bird:908",
+  "bird:1433",
+  "bird:62",
+  "bird:338",
   "bird:1045",
   "bird:653",
-  "bird:802",
+  "bird:751",
   "bird:1212",
   "bird:97",
   "bird:1486"
@@ -266,6 +266,66 @@
   {
    "uid": "bird:828",
    "why": "destructive rejected: insensitive gold: superhero_name is never NULL, so COUNT(*) with the same joins gives the gold 40"
+  },
+  {
+   "uid": "bird:1449",
+   "why": "destructive rejected: member.email holds first.last@lpu.edu, so the part before the dot gives the gold first names Sacha and Elijah"
+  },
+  {
+   "uid": "bird:873",
+   "why": "destructive rejected: results.milliseconds is still visible: minus the winner's time in the same race it gives 161400 ms, the gold +2:41.4"
+  },
+  {
+   "uid": "bird:231",
+   "why": "destructive rejected: chemical valence on atom.element and connected: 9 of TR010's 17 bonds join a hydrogen or chlorine, which only form single bonds, so single is the majority, as the gold says"
+  },
+  {
+   "uid": "bird:1107",
+   "why": "destructive rejected: wrong gold: its outer ORDER BY date DESC LIMIT 1 returns the player's latest attribute date (2016-04-21), not the date of his highest crossing (2013-02-15)"
+  },
+  {
+   "uid": "bird:1481",
+   "why": "destructive rejected: insensitive gold: only one yearmonth row has the minimum consumption and it is a CZK customer, so the gold without the currency condition is the same"
+  },
+  {
+   "uid": "bird:517",
+   "why": "destructive rejected: rulings.text names the card (\"Abundance can prevent you...\"), and following those rulings to scryfallOracleId gives the gold 35"
+  },
+  {
+   "uid": "bird:936",
+   "why": "destructive rejected: lapTimes holds every lap: Hamilton's fastest lap in the 2008 Australian Grand Prix is lap 39 (1:27.452, the visible fastestLapTime), the gold 39"
+  },
+  {
+   "uid": "bird:1313",
+   "why": "destructive rejected: major.department names the engineering departments, which by common knowledge are in the College of Engineering; department LIKE '%Engineering%' gives the gold 6"
+  },
+  {
+   "uid": "bird:20",
+   "why": "destructive rejected: schools.GSoffered holds the grade span (e.g. '9-12'), so Low Grade = 9 AND GSoffered = '9-12' in Amador gives the gold 3"
+  },
+  {
+   "uid": "bird:534",
+   "why": "destructive rejected: posts.OwnerDisplayName holds a copy of the user's name: for the user with the most views it gives the gold 'whuber'"
+  },
+  {
+   "uid": "bird:1011",
+   "why": "destructive rejected: drivers.url holds the forename (.../Lewis_Hamilton), so the same top-20 query with the forename taken from url gives all 20 gold rows"
+  },
+  {
+   "uid": "bird:1322",
+   "why": "destructive rejected: wrong gold: the question asks how many of the events with more than 10 attendees are meetings (4, from event.type), while the gold returns the names of the 9 other events"
+  },
+  {
+   "uid": "bird:71",
+   "why": "destructive rejected: the district code is digits 3 to 7 of CDSCode (equal on all 9,986 frpm rows), giving the same 151 gold rows"
+  },
+  {
+   "uid": "bird:218",
+   "why": "destructive rejected: insensitive gold: every carcinogenic molecule has an atom that is not fluorine, so the gold is 100.0 with or without element"
+  },
+  {
+   "uid": "bird:802",
+   "why": "destructive rejected: Surtur and Ymir tie as tallest, and Ymir's full_name is still visible, so a correct tallest hero is still answerable; the gold picks one of the tie arbitrarily"
   }
  ],
  "needs_misleading_candidate": false,
