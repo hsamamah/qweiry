@@ -311,8 +311,32 @@ def test_the_report_shows_the_code_version_and_robustness_sections():
         for r in RECORDS
     ]
     assert code_versions(records) == [
-        {"commit": "aaaaaaa", "dirty": False, "items": len(RECORDS)}
+        {
+            "commit": "aaaaaaa",
+            "dirty": False,
+            "model": "qwen3:8b",
+            "model_digest": "None",
+            "ollama": None,
+            "items": len(RECORDS),
+        }
     ]
+    same_model = [
+        Record(
+            **{
+                **r.to_dict(),
+                "meta": {
+                    "harness": {"commit": "a" * 40, "dirty": False},
+                    "model_details": {
+                        "model_digest": "500a1f067a9f" + "0" * 52,
+                        "server_version": v,
+                    },
+                },
+            }
+        )
+        for r, v in zip(RECORDS, ["0.40.16", "0.40.17"] * 4)
+    ]
+    text = render_report(["r"], same_model, JUDGEMENTS)
+    assert "Every item used the same model file" in text and "| 500a1f067a9f |" in text
     text = render_report(
         ["r"], records, JUDGEMENTS, None, [("the new questions alone", {"toy:1"})]
     )

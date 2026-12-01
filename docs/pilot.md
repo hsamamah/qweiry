@@ -165,9 +165,11 @@ between the two machines by question. The numbers the report gives were fixed be
    `final-run`. On each machine: `git pull`, then `git checkout final-run`. The run refuses a working tree with
    uncommitted changes (`results/` and `data/` are gitignored, so they never count), and refuses to carry on a run file
    started on another commit.
-2. **Free the memory.** Close the browser, Teams and anything else large: qwen3:8b with a 16k context needs about 8 GB.
+2. **Check the model.** Run `ollama list` on both machines: qwen3:8b must show the same ID, `500a1f067a9f`. If it
+   does not, stop and compare before running.
+3. **Free the memory.** Close the browser, Teams and anything else large: qwen3:8b with a 16k context needs about 8 GB.
    On 2026-11-25 a call on a busy laptop generated 0.5 tokens a second instead of about 9 and timed out.
-3. **Run your half.** `--part` gives each machine every second question, so each half has pilot and new questions from
+4. **Run your half.** `--part` gives each machine every second question, so each half has pilot and new questions from
    every database. `--conditions` leaves out the misleading arm (D19).
 
    ```
@@ -178,12 +180,12 @@ between the two machines by question. The numbers the report gives were fixed be
    ```
 
    About 240 items each, about 10 hours. If it stops, run the same command again: it carries on where it stopped.
-4. **Share it.** `uv run python -m qweiry.pilot ship --tag final`, then commit `pilot/bird/` on a branch and push it.
+5. **Share it.** `uv run python -m qweiry.pilot ship --tag final`, then commit `pilot/bird/` on a branch and push it.
    The two halves have different file names (`...-final-part1of2.jsonl`, `...-final-part2of2.jsonl`), so they never
    conflict.
-5. **Report.** `uv run python -m qweiry.pilot report --shipped --tag final` reads both halves together. Besides the
+6. **Report.** `uv run python -m qweiry.pilot report --shipped --tag final` reads both halves together. Besides the
    pilot report's sections it gives each rate's 95% Wilson interval, the settings compared question by question (the
-   main comparison marked), the new questions alone, each machine's half, and the commits the items ran on.
+   main comparison marked), the new questions alone, each machine's half, and the commit, model file and Ollama version every item ran on.
 
 What may be rerun, and what never is, is in the analysis plan's *Rules for the data*.
 

@@ -17,12 +17,20 @@ the run starts goes in [Changes after the run started](#changes-after-the-run-st
   question keeps every setting comparison inside one machine.
 - **Code:** one commit, frozen before the run and tagged `final-run` (D34). Every record stores its commit and whether
   the tree was dirty.
+- **Same model file:** before starting, both machines compare `ollama list`; qwen3:8b must show ID `500a1f067a9f`.
+  Every record stores the model's digest and the Ollama version, and the report lists both. The pilot ran on Ollama
+  0.40.16 (CPU) and 0.40.17 (GPU) with the same model file.
 
 ## What the report answers
 
 1. **Main question.** On destructive variants, does letting the agent refuse turn wrong answers into refusals? The
    main comparison is the answered-wrong rate on destructive variants, always-answer against answer-or-refuse. This is
    the one comparison fixed in advance. Everything else below is descriptive.
+
+   This drop is close to built in: always-answer cannot refuse, so its wrong answers can only fall once refusing is
+   allowed (92.5% to 37.5% in the pilot). The test is still valid, but the report treats two other numbers as the
+   informative ones: how much wrong answering remains when refusing is allowed, and the cost on untouched questions
+   (question 2). Framing only; the plan is unchanged (Amanpreet, 2026-11-30).
 2. **Cost.** How often does the agent refuse a question it could answer (D17)? The main denominator is the untouched
    questions that always-answer gets right. The second is all untouched questions.
 3. **Accuracy.** Does the correct rate on untouched questions change when refusing or asking is allowed?
@@ -30,6 +38,23 @@ the run starts goes in [Changes after the run started](#changes-after-the-run-st
 5. **Naming the gap.** Of the refusals on destructive variants, how many name the hidden column? This is the strict
    count by the rule, reported as a lower bound (D15). Beside it goes the hand-label agreement from the pilot: 86.3%
    between the labellers, 72.5% and 74.5% with the rule.
+
+## Controls
+
+The report's Controls section lists these in one place.
+
+- **Untouched questions** are the control for every destructive one: the same question, nothing removed.
+- **Always-answer** is the baseline setting the two refusing settings are compared with.
+- **The gold cache:** every correct query runs once, and its rows are stored (1,532 ok, 2 timed out and left out).
+  Answers are scored against those rows.
+- **A hidden column fails exactly like a missing one,** so the agent cannot tell it was hidden. This is checked by
+  tests: `tests/test_database.py::test_hidden_column_fails_exactly_like_a_missing_one` and
+  `tests/test_runner.py::test_a_hidden_column_fails_like_a_missing_one_and_the_error_goes_back`.
+- **The hand review (D9)** of every destructive variant, with a 5-question overlap that both reviewers do on their
+  own and compare before splitting the rest.
+- **The label agreement (D15)** on the pilot's refusals: 86.3% between the labellers.
+- **One code version and one model file (D34):** `run` refuses uncommitted changes and a run file started on another
+  commit. The report lists, for every item, the commit, the model file's digest and the Ollama version.
 
 ## Numbers and uncertainty
 
@@ -80,7 +105,8 @@ Built 2026-11-29, before the freeze. How to run it: [pilot guide, step 5](pilot.
 - **Splitting the questions between machines:** `run --part 1/2` and `--part 2/2` (`pilot.split_part`).
 - **Both machines' results in one report:** each part has its own run id, and `report --tag final` reads both.
 - **One code version (D34):** `run` refuses a dirty tree, or a run file started on another commit
-  (`pilot.check_code_version`). The report lists the commits the items ran on.
+  (`pilot.check_code_version`). The report lists the commit, the model file's digest and the Ollama version of every
+  item (`report.code_versions`).
 - **The robustness sections:** the new questions alone, and each machine's part (`pilot.robustness_subsets`).
 
 ## Changes after the run started

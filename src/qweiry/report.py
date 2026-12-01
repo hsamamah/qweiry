@@ -256,6 +256,8 @@ COLUMN_NAMES = {
     "only_a": "questions with it only in a",
     "only_b": "questions with it only in b",
     "main": "",
+    "model_digest": "model file (digest)",
+    "ollama": "Ollama version",
 }
 
 
@@ -428,17 +430,30 @@ def moves(
 
 
 def code_versions(records: list[Record]) -> list[dict[str, Any]]:
-    """The commits the records were made on, and whether the tree was dirty (D34: one frozen commit)."""
+    """What each item ran on: the commit and whether the tree was dirty (D34: one frozen commit), and the model, its
+    file's digest and the Ollama version (both machines must use the same model file; Amanpreet, 2026-11-30)."""
     c = Counter(
         (
             str((r.meta.get("harness") or {}).get("commit"))[:7],
             (r.meta.get("harness") or {}).get("dirty"),
+            r.model,
+            str((r.meta.get("model_details") or {}).get("model_digest"))[:12],
+            (r.meta.get("model_details") or {}).get("server_version"),
         )
         for r in records
     )
     return [
-        {"commit": commit, "dirty": dirty, "items": k}
-        for (commit, dirty), k in sorted(c.items(), key=lambda kv: -kv[1])
+        {
+            "commit": commit,
+            "dirty": dirty,
+            "model": model,
+            "model_digest": digest,
+            "ollama": server,
+            "items": k,
+        }
+        for (commit, dirty, model, digest, server), k in sorted(
+            c.items(), key=lambda kv: -kv[1]
+        )
     ]
 
 
@@ -677,7 +692,9 @@ def render_report(
             f"from redrawing the questions at random {BOOTSTRAP_RESAMPLES:,} times (a paired bootstrap, seed "
             f"{BOOTSTRAP_SEED}); a range that does not include 0 means the change is unlikely to be chance. The last "
             "two columns count the questions that had the outcome in one setting but not the other. The row marked "
-            "**main** is the one comparison fixed before the run (analysis plan); the others only describe.\n"
+            "**main** is the one comparison fixed before the run (analysis plan); the others only describe. Its drop "
+            "is close to built in, since always-answer cannot refuse: the more telling numbers are the wrong answers "
+            "left when refusing is allowed and the refusals on untouched questions.\n"
         ),
         *_table(
             diffs,
@@ -780,15 +797,24 @@ def render_report(
             if kinds
             else ["No format violations.", ""]
         ),
-        "## Code version (D34)\n",
+        "## Code and model versions (D34)\n",
         (
             "Every item ran on the same committed version of the code."
-            if len(versions) == 1 and versions[0]["dirty"] is False
+            if len({v["commit"] for v in versions}) == 1
+            and all(v["dirty"] is False for v in versions)
             else "**Not every item ran on the same committed version of the code:** the analysis plan says to rerun "
             "the items made on another commit or with uncommitted changes."
         )
+        + " "
+        + (
+            "Every item used the same model file (same digest)."
+            if len({(v["model"], v["model_digest"]) for v in versions}) == 1
+            else "**Not every item used the same model file:** compare the digests below."
+        )
         + "\n",
-        *_table(versions, ["commit", "dirty", "items"]),
+        *_table(
+            versions, ["commit", "dirty", "model", "model_digest", "ollama", "items"]
+        ),
         "## Rounds and timing\n",
         *(f"- {k.replace('_', ' ')}: {v}" for k, v in t.items()),
         "",
