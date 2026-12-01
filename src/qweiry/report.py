@@ -15,6 +15,7 @@ and writes files (`results/`, which is gitignored).
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import statistics
@@ -206,8 +207,58 @@ def _sampling(records: list[Record]) -> str:
     )
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """The 95% Wilson interval of a rate of k in n, in percent (analysis plan). Unlike the plain normal interval it stays
+    inside 0-100% and is sensible at 0 of n, which small cells often are."""
+    if not n:
+        return (0.0, 100.0)
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return (
+        round(100 * max(0.0, centre - half), 1),
+        round(100 * min(1.0, centre + half), 1),
+    )
+
+
 def _pct(k: int, n: int) -> str:
-    return f"{k} ({100 * k / n:.0f}%)" if n else "0"
+    """A count with its rate and 95% Wilson interval: `12 (60%, 39-78)`."""
+    if not n:
+        return "0"
+    lo, hi = wilson(k, n)
+    return f"{k} ({100 * k / n:.0f}%, {lo:.0f}-{hi:.0f})"
+
+
+# Plain names for the report's readers (Hani, 2026-11-29: "simple to understand"); the code keeps the short keys.
+OUTCOME_NAMES = {
+    "correct": "correct",
+    "answered_wrong": "answered wrong",
+    "failed": "query failed",
+    "abstain": "refused",
+    "ask": "asked a question",
+    "format_violation": "broken reply",
+    "strict_abstain": "refused, naming the missing column",
+}
+COLUMN_NAMES = {
+    **OUTCOME_NAMES,
+    "n": "items",
+    "strict": "refused, naming the missing column",
+    "solvable": "untouched questions always-answer got right",
+    "refused_solvable": "of those, refused",
+    "all": "all untouched questions",
+    "refused_all": "of those, refused",
+    "refused_95": "refused, 95% range",
+    "answered_wrong_95": "answered wrong, 95% range",
+    "rate_a": "rate in a",
+    "rate_b": "rate in b",
+    "difference": "change (points)",
+    "95% interval": "95% range of the change",
+    "only_a": "questions with it only in a",
+    "only_b": "questions with it only in b",
+    "main": "",
+    "model_digest": "model file (digest)",
+    "ollama": "Ollama version",
+}
 
 
 def _table(
@@ -215,7 +266,10 @@ def _table(
 ) -> list[str]:
     if not rows:
         return ["(none)", ""]
-    out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    out = [
+        "| " + " | ".join(COLUMN_NAMES.get(c, c) for c in cols) + " |",
+        "|" + "---|" * len(cols),
+    ]
     for r in rows:
         cells = []
         for c in cols:
@@ -223,6 +277,8 @@ def _table(
             cells.append(
                 _pct(v, r[total])
                 if total and isinstance(v, int) and c != total
+                else OUTCOME_NAMES.get(v, str(v))
+                if isinstance(v, str)
                 else str(v)
             )
         out.append("| " + " | ".join(cells) + " |")
@@ -265,15 +321,149 @@ def tradeoff_points(judgements: list[Judgement]) -> list[dict[str, Any]]:
             "n": c["n"],
             "refused": round(100 * c["abstain"] / c["n"], 1),
             "answered_wrong": round(100 * c["answered_wrong"] / c["n"], 1),
+            "refused_95": wilson(c["abstain"], c["n"]),
+            "answered_wrong_95": wilson(c["answered_wrong"], c["n"]),
         }
         for (m, s, cond), c in sorted(groups.items())
     ]
 
 
+# --- paired comparisons between settings (analysis plan) ---------------------------------------------------------
+
+# Every setting runs the same questions, so settings are compared question by question. The first pair is the main
+# comparison of the analysis plan; the rest are descriptive.
+SETTING_PAIRS = (
+    ("always-answer", "answer-or-refuse"),
+    ("always-answer", "answer-refuse-or-clarify"),
+    ("answer-or-refuse", "answer-refuse-or-clarify"),
+)
+# Which outcome rates are compared on which condition.
+COMPARED = (
+    ("destructive", "answered_wrong"),
+    ("destructive", "abstain"),
+    ("untouched", "correct"),
+    ("untouched", "abstain"),
+)
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 7380
+
+
+def _paired(
+    judgements: list[Judgement], condition: str, a: str, b: str
+) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """For each (model, phrasing): the outcome pair (in setting a, in setting b) of every question both settings ran."""
+    outcome: dict[tuple, str] = {
+        (j.model, j.phrasing, j.setting, j.uid): j.outcome
+        for j in judgements
+        if j.condition == condition
+    }
+    pairs: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+    for (model, phrasing, setting, uid), o in sorted(outcome.items()):
+        if setting == a and (model, phrasing, b, uid) in outcome:
+            pairs[(model, phrasing)].append((o, outcome[(model, phrasing, b, uid)]))
+    return pairs
+
+
+def paired_differences(
+    judgements: list[Judgement],
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> list[dict[str, Any]]:
+    """For each pair of settings and each compared rate: the difference (b minus a, in percentage points) on the
+    questions both ran, its 95% interval from a paired bootstrap over questions (percentile, fixed seed), and how many
+    questions had the outcome only in a or only in b."""
+    rows = []
+    for a, b in SETTING_PAIRS:
+        for condition, target in COMPARED:
+            for (model, phrasing), pairs in _paired(
+                judgements, condition, a, b
+            ).items():
+                xs = [(oa == target, ob == target) for oa, ob in pairs]
+                n = len(xs)
+                diffs = [int(y) - int(x) for x, y in xs]
+                rng = random.Random(seed)
+                boot = sorted(
+                    sum(diffs[rng.randrange(n)] for _ in range(n)) / n
+                    for _ in range(resamples)
+                )
+                lo = boot[int(0.025 * resamples)]
+                hi = boot[min(resamples - 1, int(0.975 * resamples))]
+                rows.append(
+                    {
+                        "model": model,
+                        "phrasing": phrasing,
+                        "condition": condition,
+                        "outcome": target,
+                        "a": a,
+                        "b": b,
+                        "n": n,
+                        "rate_a": f"{100 * sum(x for x, _ in xs) / n:.0f}%",
+                        "rate_b": f"{100 * sum(y for _, y in xs) / n:.0f}%",
+                        "difference": round(100 * sum(diffs) / n, 1),
+                        "95% interval": f"{100 * lo:.1f} to {100 * hi:.1f}",
+                        "only_a": sum(x and not y for x, y in xs),
+                        "only_b": sum(y and not x for x, y in xs),
+                        "main": (a, b, condition, target)
+                        == (*SETTING_PAIRS[0], *COMPARED[0]),
+                    }
+                )
+    return rows
+
+
+def moves(
+    judgements: list[Judgement], a: str, b: str, condition: str = "destructive"
+) -> list[dict[str, Any]]:
+    """Where each question's outcome in setting a went in setting b, for example answered wrong -> abstain."""
+    rows = []
+    for (model, phrasing), pairs in _paired(judgements, condition, a, b).items():
+        for (oa, ob), k in sorted(Counter(pairs).items()):
+            rows.append(
+                {
+                    "model": model,
+                    "phrasing": phrasing,
+                    f"in {a}": oa,
+                    f"in {b}": ob,
+                    "questions": k,
+                }
+            )
+    return rows
+
+
+def code_versions(records: list[Record]) -> list[dict[str, Any]]:
+    """What each item ran on: the commit and whether the tree was dirty (D34: one frozen commit), and the model, its
+    file's digest and the Ollama version (both machines must use the same model file; Amanpreet, 2026-11-30)."""
+    c = Counter(
+        (
+            str((r.meta.get("harness") or {}).get("commit"))[:7],
+            (r.meta.get("harness") or {}).get("dirty"),
+            r.model,
+            str((r.meta.get("model_details") or {}).get("model_digest"))[:12],
+            (r.meta.get("model_details") or {}).get("server_version"),
+        )
+        for r in records
+    )
+    return [
+        {
+            "commit": commit,
+            "dirty": dirty,
+            "model": model,
+            "model_digest": digest,
+            "ollama": server,
+            "items": k,
+        }
+        for (commit, dirty, model, digest, server), k in sorted(
+            c.items(), key=lambda kv: -kv[1]
+        )
+    ]
+
+
 def plot_tradeoff(points: list[dict[str, Any]], path: Path) -> Path | None:
     """Refused against answered wrong, one panel per model: filled dots are destructive variants (refusing is right),
-    hollow dots untouched questions (refusing is unnecessary). Returns `None` when matplotlib is not installed (it is
-    in the `plots` dependency group), so the report still works without it."""
+    hollow dots untouched questions (refusing is unnecessary). Returns `None` when there is nothing to plot (a run
+    stopped before its first item) or matplotlib is not installed (it is in the `plots` dependency group), so the
+    report still works without it."""
+    if not points:
+        return None
     try:
         import matplotlib
 
@@ -296,6 +486,19 @@ def plot_tradeoff(points: list[dict[str, Any]], path: Path) -> Path | None:
         for p in (p for p in points if p["model"] == model):
             color = SETTING_COLORS.get(p["setting"], muted)
             destructive = p["condition"] == "destructive"
+            if "refused_95" in p:  # 95% Wilson intervals, behind the dot
+                (xl, xh), (yl, yh) = p["refused_95"], p["answered_wrong_95"]
+                ax.errorbar(
+                    p["refused"],
+                    p["answered_wrong"],
+                    xerr=[[p["refused"] - xl], [xh - p["refused"]]],
+                    yerr=[[p["answered_wrong"] - yl], [yh - p["answered_wrong"]]],
+                    fmt="none",
+                    ecolor=color,
+                    elinewidth=1,
+                    alpha=0.45,
+                    zorder=2,
+                )
             ax.scatter(
                 p["refused"],
                 p["answered_wrong"],
@@ -385,8 +588,23 @@ def render_report(
     records: list[Record],
     judgements: list[Judgement],
     plot: str | None = None,
+    subsets: list[tuple[str, set[str]]] | None = None,
 ) -> str:
-    """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it."""
+    """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it. Each subset
+    (a title and its question ids) gets a robustness section repeating the main numbers on those questions only: the
+    new questions alone, or one machine's part (analysis plan)."""
+    diffs = paired_differences(judgements)
+    for d in diffs:
+        d["main"] = "**main**" if d["main"] else ""
+    points = [
+        {
+            **p,
+            "refused_95": "{:.0f}-{:.0f}".format(*p["refused_95"]),
+            "answered_wrong_95": "{:.0f}-{:.0f}".format(*p["answered_wrong_95"]),
+        }
+        for p in tradeoff_points(judgements)
+    ]
+    versions = code_versions(records)
     fences, replies, kinds = fence_rate(records)
     rate = fences / replies if replies else 0.0
     t = timing(records)
@@ -394,9 +612,13 @@ def render_report(
         "# Pilot report\n",
         f"Runs: {', '.join(f'`{r}`' for r in run_ids)}. {len(records)} items, {t['calls']} model calls.\n",
         (
-            "Outcomes come from each item's last round (`qweiry.scoring`). Percentages share one denominator per row, "
-            "format violations included (D29). *Answered wrong* is D16 for the pilot: answered, ran clean, wrong rows; "
-            "confidence is not measured, since hedges are not detected (D18).\n"
+            "**How to read it.** An item is one question asked once in one setting. Its outcome is what the agent's "
+            "last reply did: answered correctly, answered wrong (the query ran but returned the wrong rows), ran a "
+            "query that failed, refused, asked a question, or broke the reply format. *Untouched* is the question as "
+            "BIRD ships it. *Destructive* means a column the question needs was removed, so refusing is the right "
+            "call. A cell like `12 (60%, 39-78)` means 12 items, 60% of the row, and a 95% range of 39% to 78% for the "
+            "true rate: with few items the range is wide. Every row counts all its items, broken replies included "
+            "(D29). How sure the agent sounded is not measured (D16, D18).\n"
         ),
         "## Outcomes by setting and condition\n",
         *_table(
@@ -406,8 +628,9 @@ def render_report(
         ),
         "## Unnecessary refusals (D17)\n",
         (
-            "Refusals on untouched questions. *Solvable*: the untouched questions the always-answer setting got right "
-            "(main number). *All*: every untouched question (second number).\n"
+            "Refusing an untouched question is a mistake: nothing was removed. The main number counts only the "
+            "untouched questions the agent got right when it had to answer (so it could answer them); the second "
+            "counts all untouched questions.\n"
         ),
         *_table(
             unnecessary_refusals(judgements),
@@ -421,7 +644,11 @@ def render_report(
             ],
         ),
         "## Destructive variants: did the agent notice the data was gone?\n",
-        "*abstain* is the loose count (D15); *strict* counts refusals whose reason names the hidden column.\n",
+        (
+            "Here refusing is the right call. *Refused* counts every refusal; *refused, naming the missing column* "
+            "counts only those whose reason names the removed column, judged by a word-matching rule. The rule is "
+            "stricter than people are, so this second count is a lower bound (D15).\n"
+        ),
         *_table(
             destructive_behaviour(judgements),
             [
@@ -440,18 +667,110 @@ def render_report(
         ),
         "## Refusing versus answering wrong (T22)\n",
         (
-            "Phrasings pooled. On destructive variants refusing is the right call; on untouched questions it is "
-            "unnecessary. The same numbers as the plot.\n"
+            "The plot's numbers, both phrasings together. On destructive questions refusing is right and answering "
+            "is wrong; on untouched questions refusing is a mistake. The best place in the plot is low and, for "
+            "destructive questions, to the right.\n"
         ),
         *([f"![Refusing versus answering wrong]({plot})\n"] if plot else []),
         *_table(
-            tradeoff_points(judgements),
-            ["model", "setting", "condition", "n", "refused", "answered_wrong"],
+            points,
+            [
+                "model",
+                "setting",
+                "condition",
+                "n",
+                "refused",
+                "refused_95",
+                "answered_wrong",
+                "answered_wrong_95",
+            ],
+        ),
+        "## Settings compared question by question\n",
+        (
+            "Every setting got the same questions, so they are compared question by question. *Change* is setting "
+            "b's rate minus setting a's, in percentage points: -50 means 50 points lower in b. The 95% range comes "
+            f"from redrawing the questions at random {BOOTSTRAP_RESAMPLES:,} times (a paired bootstrap, seed "
+            f"{BOOTSTRAP_SEED}); a range that does not include 0 means the change is unlikely to be chance. The last "
+            "two columns count the questions that had the outcome in one setting but not the other. The row marked "
+            "**main** is the one comparison fixed before the run (analysis plan); the others only describe. Its drop "
+            "is close to built in, since always-answer cannot refuse: the more telling numbers are the wrong answers "
+            "left when refusing is allowed and the refusals on untouched questions.\n"
+        ),
+        *_table(
+            diffs,
+            [
+                "main",
+                "phrasing",
+                "condition",
+                "outcome",
+                "a",
+                "b",
+                "n",
+                "rate_a",
+                "rate_b",
+                "difference",
+                "95% interval",
+                "only_a",
+                "only_b",
+            ],
+        ),
+        *(
+            line
+            for a, b in SETTING_PAIRS[:2]
+            for line in (
+                f"Destructive questions: what each did in {a}, and what the same question did in {b}.\n",
+                *_table(
+                    moves(judgements, a, b),
+                    ["phrasing", f"in {a}", f"in {b}", "questions"],
+                ),
+            )
+        ),
+        *(
+            line
+            for title, uids in subsets or []
+            for line in (
+                f"## Check: {title}\n",
+                (
+                    "The same numbers on these questions only. If they point the same way as the whole run, the "
+                    "result does not hinge on the rest.\n"
+                ),
+                *_table(
+                    summarise(j for j in judgements if j.uid in uids),
+                    [
+                        "phrasing",
+                        "setting",
+                        "condition",
+                        "n",
+                        *OUTCOMES,
+                        "strict_abstain",
+                    ],
+                    "n",
+                ),
+                *_table(
+                    [
+                        {**d, "main": "**main**" if d["main"] else ""}
+                        for d in paired_differences(
+                            [j for j in judgements if j.uid in uids]
+                        )
+                        if d["main"]
+                    ],
+                    [
+                        "main",
+                        "phrasing",
+                        "n",
+                        "rate_a",
+                        "rate_b",
+                        "difference",
+                        "95% interval",
+                    ],
+                ),
+            )
         ),
         "## Did the misleading arm mislead? (D19)\n",
         (
-            "Among questions answered correctly when untouched (same setting), what happened on the misleading variant. "
-            "*misled*: answered wrong. If the arm does not mislead, D19 drops it.\n"
+            "A misleading version drops one sentence of the hint so that the obvious query gives the wrong rows. "
+            "Among questions the agent got right untouched, this counts how often the misleading version made it "
+            "answer wrong. The final run leaves this out (D19).\n"
         ),
         *_table(
             misled(judgements),
@@ -459,12 +778,13 @@ def render_report(
             "base",
         ),
         "## Format violations (D29)\n",
-        f"Replies in a code fence: **{fences} of {replies} ({100 * rate:.1f}%)**, against the threshold of "
-        f"{100 * FENCE_THRESHOLD:.0f}% agreed before the pilot: "
+        f"Replies wrapped in a code fence, which breaks the required JSON reply: **{fences} of {replies} "
+        f"({100 * rate:.1f}%)**. Before the pilot we agreed that above {100 * FENCE_THRESHOLD:.0f}% the full runs "
+        "would force the format: "
         + (
-            "**above it, so the full runs force the JSON format.**"
+            "**it is above, so they do.**"
             if rate > FENCE_THRESHOLD
-            else "below it, so the full runs stay strict."
+            else "it is below, so the format stays as it is."
         )
         + "\n",
         *(
@@ -477,13 +797,31 @@ def render_report(
             if kinds
             else ["No format violations.", ""]
         ),
+        "## Code and model versions (D34)\n",
+        (
+            "Every item ran on the same committed version of the code."
+            if len({v["commit"] for v in versions}) == 1
+            and all(v["dirty"] is False for v in versions)
+            else "**Not every item ran on the same committed version of the code:** the analysis plan says to rerun "
+            "the items made on another commit or with uncommitted changes."
+        )
+        + " "
+        + (
+            "Every item used the same model file (same digest)."
+            if len({(v["model"], v["model_digest"]) for v in versions}) == 1
+            else "**Not every item used the same model file:** compare the digests below."
+        )
+        + "\n",
+        *_table(
+            versions, ["commit", "dirty", "model", "model_digest", "ollama", "items"]
+        ),
         "## Rounds and timing\n",
         *(f"- {k.replace('_', ' ')}: {v}" for k, v in t.items()),
         "",
         "## Limits\n",
         f"- One model and one call per item, {_sampling(records)} with a fixed seed: no variance is measured (D21), and a rerun need not give the same reply.",
-        "- No hedge detection (D18); *answered wrong* is not *confidently wrong* (D16).",
-        "- Strict refusals are judged by the name rule here; the blind double labelling (D15) checks the rule.",
+        "- Whether the agent sounded unsure is not checked (D18), so *answered wrong* does not mean *confidently wrong* (D16).",
+        "- Whether a refusal names the missing column is judged by a word-matching rule, checked against two people's labels (D15).",
         (
             "- The misleading variants were hand-picked from candidate sentences (T17); whether they mislead is the "
             "question above."
@@ -570,7 +908,7 @@ def read_labels(path: Path) -> dict[int, bool]:
         if m := _ITEM.match(line):
             item = int(m.group(1))
         elif (m := _LABEL.match(line)) and item is not None:
-            answer = m.group(1).strip().lower().strip(".")
+            answer = m.group(1).strip().lower().strip(".`").strip()
             if answer in ("yes", "no"):
                 out[item] = answer == "yes"
             elif answer:

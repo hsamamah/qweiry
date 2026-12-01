@@ -132,7 +132,7 @@ The real run, once the review is applied and pushed:
 
 Timing: the full pilot (246 items) took 10.3 hours on Hani's CPU and 10.0 hours on Amanpreet's laptop GPU with 6 GB
 (a 6 GB card does not hold the whole model), about 2.2 minutes per call and 1.1 calls per item. A bigger run is split
-across machines with `--setting` or `--phrasing`, each machine with its own `--tag`. What each test run found: [pilot runs](pilot-runs.md).
+across machines with `--part` (step 5). What each test run found: [pilot runs](pilot-runs.md).
 
 ## 4. Read the results
 
@@ -154,6 +154,40 @@ branch as `pilot/bird/labels/pilot-labels-amanpreet.md`: he fills it in, commits
 (`results/pilot-labels-key.json`, which names each item's setting and the rule's answer) and Hani's sheet stay in
 `results/` on Hani's machine until both are filled. Then run `uv run python -m qweiry.pilot agreement` for the agreement
 and Cohen's kappa, between the two of you and with the rule.
+
+## 5. The final run
+
+80 questions, untouched and destructive, in the three settings, with `hani-v1` only (D12, D20): 480 items, split
+between the two machines by question. The numbers the report gives were fixed before the run in the
+[analysis plan](analysis-plan.md).
+
+1. **Freeze the code (D34).** Once the review is applied and merged into main, the merge commit is the frozen one, tagged
+   `final-run`. On each machine: `git pull`, then `git checkout final-run`. The run refuses a working tree with
+   uncommitted changes (`results/` and `data/` are gitignored, so they never count), and refuses to carry on a run file
+   started on another commit.
+2. **Check the model.** Run `ollama list` on both machines: qwen3:8b must show the same ID, `500a1f067a9f`. If it
+   does not, stop and compare before running.
+3. **Free the memory.** Close the browser, Teams and anything else large: qwen3:8b with a 16k context needs about 8 GB.
+   On 2026-11-25 a call on a busy laptop generated 0.5 tokens a second instead of about 9 and timed out.
+4. **Run your half.** `--part` gives each machine every second question, so each half has pilot and new questions from
+   every database. `--conditions` leaves out the misleading arm (D19).
+
+   ```
+   # Hani (CPU)
+   uv run python -m qweiry.pilot run --setting all --conditions untouched,destructive --tag final --part 1/2
+   # Amanpreet (GPU)
+   uv run python -m qweiry.pilot run --setting all --conditions untouched,destructive --tag final --part 2/2
+   ```
+
+   About 240 items each, about 10 hours. If it stops, run the same command again: it carries on where it stopped.
+5. **Share it.** `uv run python -m qweiry.pilot ship --tag final`, then commit `pilot/bird/` on a branch and push it.
+   The two halves have different file names (`...-final-part1of2.jsonl`, `...-final-part2of2.jsonl`), so they never
+   conflict.
+6. **Report.** `uv run python -m qweiry.pilot report --shipped --tag final` reads both halves together. Besides the
+   pilot report's sections it gives each rate's 95% Wilson interval, the settings compared question by question (the
+   main comparison marked), the new questions alone, each machine's half, and the commit, model file and Ollama version every item ran on.
+
+What may be rerun, and what never is, is in the analysis plan's *Rules for the data*.
 
 ## What the pilot decides
 

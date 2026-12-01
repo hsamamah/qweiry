@@ -13,9 +13,11 @@ from qweiry.pilot import (
     QWEN3_SAMPLING,
     _overlap_line,
     apply_review,
+    check_code_version,
     extend_sample,
     make_misleading,
     misleading_candidates,
+    parse_part,
     pilot_run_ids,
     pilot_sample,
     pilot_variant_ids,
@@ -24,8 +26,11 @@ from qweiry.pilot import (
     read_review,
     read_sample,
     review_sheet_path,
+    robustness_subsets,
     run_name,
+    run_part,
     ship_results,
+    split_part,
     write_review_sheet,
     write_sample,
 )
@@ -362,6 +367,83 @@ def test_a_tag_keeps_test_runs_apart_from_the_pilot():
     ]
 
 
+def test_a_split_run_names_its_part_and_the_report_reads_both_parts():
+    assert (
+        run_name("hani-v1", "always-answer", tag="final", part=(1, 2))
+        == "pilot-hani-v1-always-answer-final-part1of2"
+    )
+    assert run_part("pilot-hani-v1-always-answer-final-part2of2") == (2, 2)
+    assert run_part("pilot-hani-v1-always-answer-final") is None
+    names = [
+        "pilot-hani-v1-always-answer-final-part1of2",
+        "pilot-hani-v1-always-answer-final-part2of2",
+        "pilot-hani-v1-always-answer-gpu",
+        "pilot-hani-v1-always-answer-final-part1of2-dry",
+    ]
+    assert pilot_run_ids(names, tag="final") == names[:2]
+    assert pilot_run_ids(names, tag="final", dry=True) == [names[3]]
+    assert pilot_run_ids(names) == []
+
+
+def test_parts_interleave_and_cover_every_question_once():
+    uids = [f"q{i}" for i in range(7)]
+    one, two = split_part(uids, parse_part("1/2")), split_part(uids, parse_part("2/2"))
+    assert one == ["q0", "q2", "q4", "q6"] and two == ["q1", "q3", "q5"]
+    with pytest.raises(ValueError):
+        parse_part("3/2")
+
+
+def test_a_run_refuses_a_dirty_tree_or_another_commit(tmp_path):
+    run_id = "pilot-hani-v1-always-answer-final"
+    with pytest.raises(ValueError, match="uncommitted"):
+        check_code_version({"commit": "a" * 40, "dirty": True}, [run_id], root=tmp_path)
+    check_code_version(
+        {"commit": "a" * 40, "dirty": True}, [run_id], allow_dirty=True, root=tmp_path
+    )
+    with ResultsWriter(run_id, tmp_path) as w:
+        w.append(
+            Record(
+                run_id=run_id,
+                benchmark="toy",
+                uid="toy:0",
+                variant="untouched",
+                prompt_version="hani-v1/always-answer",
+                model="m",
+                meta={"harness": {"commit": "b" * 40, "dirty": False}},
+            )
+        )
+    check_code_version({"commit": "b" * 40, "dirty": False}, [run_id], root=tmp_path)
+    with pytest.raises(ValueError, match="started on commit bbbbbbb"):
+        check_code_version(
+            {"commit": "a" * 40, "dirty": False}, [run_id], root=tmp_path
+        )
+
+
+def test_the_report_checks_the_new_questions_and_each_part():
+    def r(uid, part):
+        run_id = run_name("hani-v1", "always-answer", tag="final", part=part)
+        return Record(
+            run_id=run_id,
+            benchmark="toy",
+            uid=uid,
+            variant="untouched",
+            prompt_version="hani-v1/always-answer",
+            model="m",
+        )
+
+    records = [r("toy:0", (1, 2)), r("toy:1", (2, 2)), r("toy:2", (1, 2))]
+    subsets = dict(robustness_subsets(records, ["toy:0"]))
+    assert subsets["the 2 new questions alone, without the pilot's"] == {
+        "toy:1",
+        "toy:2",
+    }
+    assert subsets["part 1 of 2 (one machine)"] == {"toy:0", "toy:2"}
+    assert subsets["part 2 of 2 (one machine)"] == {"toy:1"}
+    assert (
+        robustness_subsets(records[:1], ["toy:0"]) == []
+    )  # the pilot alone: nothing to split
+
+
 def test_thinking_never_samples_greedily():
     assert (
         QWEN3_SAMPLING[True]["temperature"] > 0
@@ -411,6 +493,9 @@ def test_extend_keeps_the_sample_and_adds_reviewable_questions(sheet, tmp_path):
         "toy:3",
     }
     assert sample["needs_misleading_candidate"] is False
+    assert (
+        sample["pilot_uids"] == uids
+    )  # the pilot's own questions, for the report's new-questions-only check
     assert path.exists() and all(
         f"`{u}`" in path.read_text(encoding="utf-8") for u in new
     )
