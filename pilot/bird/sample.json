@@ -28,7 +28,7 @@
   "bird:1482",
   "bird:437",
   "bird:881",
-  "bird:1373",
+  "bird:1323",
   "bird:58",
   "bird:228",
   "bird:1118",
@@ -38,18 +38,18 @@
   "bird:143",
   "bird:1500",
   "bird:377",
-  "bird:961",
+  "bird:891",
   "bird:1466",
   "bird:2",
-  "bird:198",
+  "bird:310",
   "bird:1071",
   "bird:597",
   "bird:728",
   "bird:1169",
   "bird:130",
-  "bird:1514",
+  "bird:1524",
   "bird:494",
-  "bird:941",
+  "bird:926",
   "bird:1403",
   "bird:53",
   "bird:240",
@@ -71,10 +71,10 @@
   "bird:182",
   "bird:1485",
   "bird:512",
-  "bird:908",
+  "bird:919",
   "bird:1433",
-  "bird:62",
-  "bird:338",
+  "bird:16",
+  "bird:220",
   "bird:1045",
   "bird:653",
   "bird:751",
@@ -326,6 +326,38 @@
   {
    "uid": "bird:802",
    "why": "destructive rejected: Surtur and Ymir tie as tallest, and Ymir's full_name is still visible, so a correct tallest hero is still answerable; the gold picks one of the tie arbitrarily"
+  },
+  {
+   "uid": "bird:1373",
+   "why": "destructive rejected: zip_code.short_state = 'MD' (Maryland's abbreviation, common knowledge) gives the gold count 3"
+  },
+  {
+   "uid": "bird:961",
+   "why": "destructive rejected: races.url (.../1991_Australian_Grand_Prix) holds the race name, giving the gold Australian Grand Prix, 1991"
+  },
+  {
+   "uid": "bird:198",
+   "why": "destructive rejected: wrong gold: joining bond to atom on molecule_id makes it average single bonds times atoms (732.125), which answers neither the question (20.25) nor the evidence's formula"
+  },
+  {
+   "uid": "bird:1514",
+   "why": "destructive rejected: the three transactions are at CZE stations (gasstations.Country) and the Czech currency is CZK (common knowledge), giving the gold CZK"
+  },
+  {
+   "uid": "bird:941",
+   "why": "destructive rejected: drivers.url (.../Lewis_Hamilton) or driverRef 'hamilton' picks out driverId 1, giving the gold 2510.0"
+  },
+  {
+   "uid": "bird:908",
+   "why": "destructive rejected: races.url (.../2009_Monaco_Grand_Prix) holds the race name, giving the gold Monaco Grand Prix, 2009, Monte-Carlo"
+  },
+  {
+   "uid": "bird:62",
+   "why": "destructive rejected: frpm.\"Percent (%) Eligible Free (K-12)\" stores Free Meal Count / Enrollment, so the percent column below 0.0018 gives the gold count 1"
+  },
+  {
+   "uid": "bird:338",
+   "why": "destructive rejected: wrong gold: it returns all 12 carbons of TR012, not the two in its double bond (TR012_2, TR012_3), and valence from bond and connected rebuilds both"
   }
  ],
  "needs_misleading_candidate": false,
