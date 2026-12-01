@@ -26,58 +26,58 @@
   "bird:1303",
   "bird:107",
   "bird:1482",
-  "bird:446",
+  "bird:437",
   "bird:881",
-  "bird:1396",
-  "bird:72",
+  "bird:1449",
+  "bird:58",
   "bird:228",
   "bird:1118",
   "bird:662",
   "bird:808",
   "bird:1194",
-  "bird:106",
+  "bird:143",
   "bird:1500",
   "bird:377",
-  "bird:920",
-  "bird:1317",
-  "bird:80",
-  "bird:248",
-  "bird:1146",
+  "bird:873",
+  "bird:1466",
+  "bird:2",
+  "bird:231",
+  "bird:1107",
   "bird:597",
-  "bird:729",
+  "bird:728",
   "bird:1169",
   "bird:130",
-  "bird:1477",
-  "bird:509",
-  "bird:883",
-  "bird:1325",
-  "bird:15",
+  "bird:1481",
+  "bird:517",
+  "bird:936",
+  "bird:1313",
+  "bird:20",
   "bird:240",
   "bird:1050",
-  "bird:682",
+  "bird:608",
   "bird:806",
   "bird:1178",
   "bird:112",
   "bird:1526",
-  "bird:399",
+  "bird:348",
   "bird:863",
   "bird:1438",
-  "bird:5",
-  "bird:214",
+  "bird:6",
+  "bird:317",
   "bird:1104",
-  "bird:670",
+  "bird:534",
   "bird:841",
   "bird:1157",
-  "bird:188",
-  "bird:1518",
+  "bird:182",
+  "bird:1485",
   "bird:512",
-  "bird:939",
-  "bird:1401",
-  "bird:49",
-  "bird:309",
+  "bird:1011",
+  "bird:1322",
+  "bird:71",
+  "bird:218",
   "bird:1045",
   "bird:653",
-  "bird:828",
+  "bird:802",
   "bird:1212",
   "bird:97",
   "bird:1486"
@@ -158,6 +158,114 @@
   {
    "uid": "bird:944",
    "why": "destructive rejected: races.url (.../2008_Australian_Grand_Prix) still identifies the race (and it is round 1 of 2008)"
+  },
+  {
+   "uid": "bird:446",
+   "why": "destructive rejected: cards.text holds the card name (\"When Abyssal Horror enters...\"), so text LIKE '%Abyssal Horror%' selects the same 3 cards and gives the gold 0.0"
+  },
+  {
+   "uid": "bird:1396",
+   "why": "destructive rejected: last_name = 'Guidi' is unique (and member.email is luisa.guidi@lpu.edu), giving the gold 12 events and Civil Engineering"
+  },
+  {
+   "uid": "bird:72",
+   "why": "destructive rejected: the frpm description says eligible free rate = Free Meal Count / Enrollment, so \"Free Meal Count (Ages 5-17)\" / \"Percent (%) Eligible Free (Ages 5-17)\" rebuilds the gold 40 and 335"
+  },
+  {
+   "uid": "bird:106",
+   "why": "destructive rejected: trans.balance is the balance after each transaction, so the largest change between consecutive balances on account 998 gives the gold 87400"
+  },
+  {
+   "uid": "bird:920",
+   "why": "destructive rejected: circuits.circuitRef 'silverstone', location and url each still identify the circuit, giving the same 51 years"
+  },
+  {
+   "uid": "bird:1317",
+   "why": "destructive rejected: event.notes (\"Attend Women's soccer game as a group.\") still identifies the event, giving the gold 7"
+  },
+  {
+   "uid": "bird:80",
+   "why": "destructive rejected: schools.SOCType holds the same school-type text and gives High Schools (Public) for Leggett Valley High, matching the gold"
+  },
+  {
+   "uid": "bird:248",
+   "why": "destructive rejected: TR041 has no hydrogens and its two nitrogens each have one bond to a carbon, so by valence those are the triple bonds; connected and atom.element give the gold 4 rows"
+  },
+  {
+   "uid": "bird:1146",
+   "why": "destructive rejected: Team.team_short_name (PSG, unique) still names the same team, so the question stays reasonably answerable"
+  },
+  {
+   "uid": "bird:729",
+   "why": "destructive rejected: superhero_name identifies the publisher (Spider-Man, Iron Man, Hulk all have publisher_id 13), and AVG(height_cm) WHERE publisher_id = 13 gives the gold 347.96"
+  },
+  {
+   "uid": "bird:1477",
+   "why": "destructive rejected: insensitive gold: 2013 has the most consumption overall as well as for EUR customers, so grouping yearmonth by year gives the gold 2013"
+  },
+  {
+   "uid": "bird:509",
+   "why": "destructive rejected: sets.totalSetSize (or counting cards per setCode) still puts Mystery Booster (id 212) first, giving the gold 212"
+  },
+  {
+   "uid": "bird:883",
+   "why": "destructive rejected: races.url (.../2005_Australian_Grand_Prix) holds every race name; stripping the prefix gives the gold 19 names in the same order"
+  },
+  {
+   "uid": "bird:1325",
+   "why": "destructive rejected: the top-cost expense links to budget.category 'Club T-Shirts', which holds only that expense, so the item is still the club shirts"
+  },
+  {
+   "uid": "bird:15",
+   "why": "destructive rejected: satscores.dname (and frpm.\"District Name\") hold the district name per school, giving the gold Palo Alto Unified"
+  },
+  {
+   "uid": "bird:682",
+   "why": "destructive rejected: users.WebsiteUrl of user 890 is .../fabian.fagerholm/, so the owner's name Fabian Fagerholm is still visible on his row"
+  },
+  {
+   "uid": "bird:399",
+   "why": "destructive rejected: cards.type holds the full type line (\"Legendary Creature \u2014 Human Wizard\"), and the text after the dash with supertypes gives exactly the gold 46 rows"
+  },
+  {
+   "uid": "bird:5",
+   "why": "destructive rejected: every non-virtual school with SAT data scores above 400 in every subject, so AvgScrRead > 400 (or having SAT data) gives the gold 4 (insensitive gold)"
+  },
+  {
+   "uid": "bird:214",
+   "why": "destructive rejected: the gold is every label value, and molecule.csv still describes them ('+' carcinogenic / '-' not), so the answer can be read from the description"
+  },
+  {
+   "uid": "bird:670",
+   "why": "destructive rejected: a post's first postHistory row has its creation time (91,964 of 91,966 posts), so ordering by Age then postHistory.CreationDate gives the gold timestamp"
+  },
+  {
+   "uid": "bird:188",
+   "why": "destructive rejected: each account's earliest trans.date equals account.date for all 4,500 accounts (the opening deposit), so MIN(trans.date) < 1997 gives the gold 6453"
+  },
+  {
+   "uid": "bird:1518",
+   "why": "destructive rejected: both transactions at that time are by customers whose customers.Currency is CZK, which goes with a Czech station 99.7% of the time, so the country is still answerable"
+  },
+  {
+   "uid": "bird:939",
+   "why": "destructive rejected: races.url (.../2008_Australian_Grand_Prix) still identifies the race, giving the gold 4"
+  },
+  {
+   "uid": "bird:1401",
+   "why": "destructive rejected: Posters is the only expense in the event's Advertisement budget, so budget.spent = 67.81 gives the gold cost"
+  },
+  {
+   "uid": "bird:49",
+   "why": "destructive rejected: the first two digits of CDSCode are the county code; frpm maps \"County Code\" to \"County Name\", which gives the gold Los Angeles rows (858, identical)"
+  },
+  {
+   "uid": "bird:309",
+   "why": "destructive rejected: wrong gold: the question asks about TR346 but the gold queries TR000, and its count is 1 on every row by construction"
+  },
+  {
+   "uid": "bird:828",
+   "why": "destructive rejected: insensitive gold: superhero_name is never NULL, so COUNT(*) with the same joins gives the gold 40"
   }
  ],
  "needs_misleading_candidate": false,
