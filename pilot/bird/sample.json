@@ -38,18 +38,18 @@
   "bird:143",
   "bird:1500",
   "bird:377",
-  "bird:891",
+  "bird:1009",
   "bird:1466",
   "bird:2",
-  "bird:310",
+  "bird:339",
   "bird:1071",
   "bird:597",
   "bird:728",
   "bird:1169",
   "bird:130",
-  "bird:1524",
+  "bird:1533",
   "bird:494",
-  "bird:926",
+  "bird:859",
   "bird:1403",
   "bird:53",
   "bird:240",
@@ -71,9 +71,9 @@
   "bird:182",
   "bird:1485",
   "bird:512",
-  "bird:919",
+  "bird:992",
   "bird:1433",
-  "bird:16",
+  "bird:4",
   "bird:220",
   "bird:1045",
   "bird:653",
@@ -358,6 +358,30 @@
   {
    "uid": "bird:338",
    "why": "destructive rejected: wrong gold: it returns all 12 carbons of TR012, not the two in its double bond (TR012_2, TR012_3), and valence from bond and connected rebuilds both"
+  },
+  {
+   "uid": "bird:891",
+   "why": "destructive rejected: drivers.url (.../Lewis_Hamilton) holds every forename; the URL tail with the surname rebuilds all 27 gold rows in order"
+  },
+  {
+   "uid": "bird:310",
+   "why": "destructive rejected: wrong gold: its second value counts double-bond rows (634), not carcinogenic molecules (121); valence on atom.element and connected also rebuilds 291 and 121"
+  },
+  {
+   "uid": "bird:1524",
+   "why": "destructive rejected: customers.Currency is CZK for the one matching transaction, and CZK is the Czech currency (common knowledge), so the gold CZE is reachable"
+  },
+  {
+   "uid": "bird:926",
+   "why": "destructive rejected: drivers.url LIKE '%/Lewis_Hamilton' (or surname 'Hamilton') picks out Lewis Hamilton and gives the gold 1:07.411"
+  },
+  {
+   "uid": "bird:919",
+   "why": "destructive rejected: circuits.url (.../Circuit_de_Barcelona-Catalunya) spells out the gold circuit name"
+  },
+  {
+   "uid": "bird:16",
+   "why": "destructive rejected: wrong gold: the question asks about Alameda but the gold filters County = 'Lake'"
   }
  ],
  "needs_misleading_candidate": false,
