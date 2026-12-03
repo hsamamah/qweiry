@@ -589,10 +589,12 @@ def render_report(
     judgements: list[Judgement],
     plot: str | None = None,
     subsets: list[tuple[str, set[str]]] | None = None,
+    excluded: dict[str, str] | None = None,
 ) -> str:
     """The pilot report as Markdown; `plot` is the file name of the tradeoff plot, written next to it. Each subset
     (a title and its question ids) gets a robustness section repeating the main numbers on those questions only: the
-    new questions alone, or one machine's part (analysis plan)."""
+    new questions alone, or one machine's part (analysis plan). `excluded` (question id -> reason) names the questions
+    the caller left out, so the report says so at the top."""
     diffs = paired_differences(judgements)
     for d in diffs:
         d["main"] = "**main**" if d["main"] else ""
@@ -611,6 +613,15 @@ def render_report(
     lines = [
         "# Pilot report\n",
         f"Runs: {', '.join(f'`{r}`' for r in run_ids)}. {len(records)} items, {t['calls']} model calls.\n",
+        *(
+            [
+                "**Left out of every number below** (analysis plan, *Changes after the run started*): "
+                + "; ".join(f"`{u}`, {why}" for u, why in sorted(excluded.items()))
+                + ".\n"
+            ]
+            if excluded
+            else []
+        ),
         (
             "**How to read it.** An item is one question asked once in one setting. Its outcome is what the agent's "
             "last reply did: answered correctly, answered wrong (the query ran but returned the wrong rows), ran a "

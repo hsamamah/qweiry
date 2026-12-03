@@ -347,3 +347,19 @@ def test_the_report_shows_the_code_version_and_robustness_sections():
     assert "## Settings compared question by question" in text
     dirty = [*records[:-1], Record(**{**RECORDS[-1].to_dict(), "meta": {}})]
     assert "**Not every item ran on the same" in render_report(["r"], dirty, JUDGEMENTS)
+
+
+def test_the_report_names_the_questions_left_out():
+    text = render_report(
+        ["r"],
+        RECORDS,
+        JUDGEMENTS,
+        None,
+        None,
+        {"toy:9": "its gold SQL uses today's date"},
+    )
+    assert (
+        "**Left out of every number below**" in text
+        and "`toy:9`, its gold SQL uses today's date" in text
+    )
+    assert "Left out" not in render_report(["r"], RECORDS, JUDGEMENTS)

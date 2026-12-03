@@ -225,11 +225,14 @@ def read_pilot_variants(
 
 def read_sample(benchmark: str, root: Path | str | None = None) -> dict:
     """`{"seed": int, "uids": [...], "rejected": [{"uid", "why"}, ...], "needs_misleading_candidate": bool,
-    "pilot_uids": [...]}`. `pilot_uids` are the pilot's own questions, kept when the sample grows (empty before)."""
+    "pilot_uids": [...], "excluded": [{"uid", "why"}, ...]}`. `pilot_uids` are the pilot's own questions, kept when the
+    sample grows (empty before). `excluded` are questions left out of every report after a run, each with the reason
+    (analysis plan, "Changes after the run started")."""
     data = json.loads(sample_path(benchmark, root).read_text(encoding="utf-8"))
     data.setdefault("rejected", [])
     data.setdefault("needs_misleading_candidate", True)
     data.setdefault("pilot_uids", [])
+    data.setdefault("excluded", [])
     return data
 
 
@@ -241,6 +244,7 @@ def write_sample(
     root: Path | str | None = None,
     needs_misleading_candidate: bool = True,
     pilot_uids: list[str] | None = None,
+    excluded: list[dict[str, str]] | None = None,
 ) -> Path:
     """Write `sample.json`. `needs_misleading_candidate` says which questions were eligible, so later replacements
     follow the same order; it is left out of the file when true (the first 20 questions were drawn that way).
@@ -253,6 +257,8 @@ def write_sample(
         data["needs_misleading_candidate"] = False
     if pilot_uids:
         data["pilot_uids"] = pilot_uids
+    if excluded:
+        data["excluded"] = excluded
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return path
 
@@ -502,6 +508,7 @@ def apply_review(
         root,
         needs,
         sample["pilot_uids"],
+        sample["excluded"],
     )
     export_pilot(ds, root)
 
@@ -567,6 +574,7 @@ def extend_sample(
         root,
         needs_misleading_candidate,
         sample["pilot_uids"] or sample["uids"],
+        sample["excluded"],
     )
     export_pilot(ds, root)
     sheet = write_review_sheet(
@@ -1044,6 +1052,9 @@ def _report_commands(args) -> None:
         )
         return
     records = [r for run_id in run_ids for r in read_results(run_id, source).records]
+    excluded = {e["uid"]: e["why"] for e in read_sample("bird")["excluded"]}
+    if args.command == "report":
+        records = [r for r in records if r.uid not in excluded]
     variants = read_pilot_variants("bird")
     out_dir.mkdir(parents=True, exist_ok=True)
     if args.command == "labels":
@@ -1068,6 +1079,7 @@ def _report_commands(args) -> None:
             judgements,
             plot.name if plot else None,
             robustness_subsets(records, read_sample("bird")["pilot_uids"]),
+            excluded,
         ),
         encoding="utf-8",
     )

@@ -180,7 +180,9 @@ between the two machines by question. The numbers the report gives were fixed be
    ```
 
    About 240 items each, about 10 hours. If it stops, run the same command again: it carries on where it stopped.
-5. **Share it.** `uv run python -m qweiry.pilot ship --tag final`, then commit `pilot/bird/` on a branch and push it.
+5. **Share it.** `ship` copies the gold rows of every question in the sample, so build the full gold cache first if
+   you have not (step 1.4): a cache built before `extend` holds only the pilot's questions (Amanpreet, 2026-12-02).
+   Then `uv run python -m qweiry.pilot ship --tag final`, then commit `pilot/bird/` on a branch and push it.
    The two halves have different file names (`...-final-part1of2.jsonl`, `...-final-part2of2.jsonl`), so they never
    conflict.
 6. **Report.** `uv run python -m qweiry.pilot report --shipped --tag final` reads both halves together. Besides the

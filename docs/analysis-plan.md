@@ -112,4 +112,9 @@ Built 2026-11-29, before the freeze. How to run it: [pilot guide, step 5](pilot.
 
 ## Changes after the run started
 
-None yet.
+- **2026-12-02: `bird:1118` is left out of every number** (Amanpreet found it when merging the two halves). Its gold
+  SQL counts players aged 35 or more using today's date (`JULIANDAY('now')`), so its answer key changes from day to
+  day: 8,686 rows in Hani's gold cache, 8,713 in Amanpreet's, built later. Any answer is scored against whichever day
+  the key was built, so the item cannot be scored fairly. It is excluded for the answer key, not for any model answer;
+  none of the other 79 gold queries uses the current date. The final run reports 79 questions (474 items). The
+  exclusion is recorded in `pilot/bird/sample.json` and stated at the top of the report.

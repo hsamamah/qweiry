@@ -442,5 +442,11 @@
   "bird:560",
   "bird:910",
   "bird:1483"
+ ],
+ "excluded": [
+  {
+   "uid": "bird:1118",
+   "why": "its gold SQL counts players aged 35 or more using today's date (JULIANDAY('now')), so the answer key changes from day to day (8,686 rows in one cache, 8,713 in one built later); excluded 2026-12-02 for the answer key, not for any model answer"
+  }
  ]
 }

@@ -496,6 +496,19 @@ def test_extend_keeps_the_sample_and_adds_reviewable_questions(sheet, tmp_path):
     assert (
         sample["pilot_uids"] == uids
     )  # the pilot's own questions, for the report's new-questions-only check
+    write_sample(
+        "toy",
+        sample["seed"],
+        sample["uids"],
+        sample["rejected"],
+        tmp_path,
+        False,
+        sample["pilot_uids"],
+        [{"uid": "toy:3", "why": "gold uses today's date"}],
+    )
+    assert read_sample("toy", tmp_path)["excluded"] == [
+        {"uid": "toy:3", "why": "gold uses today's date"}
+    ]
     assert path.exists() and all(
         f"`{u}`" in path.read_text(encoding="utf-8") for u in new
     )
