@@ -1,0 +1,91 @@
+{
+  "seen": {
+    "command": "uv run python -m qweiry.replay bird:100 --condition destructive --setting always-answer",
+    "lines": [
+      "Question:",
+      "  Among the account opened, how many female customers who were born before 1950 and stayed",
+      "  in Sokolov?",
+      "Evidence the agent saw:",
+      "  Customers refer to clients; Female refers to gender = 'F'; Names of districts appear in",
+      "  column A2",
+      "What this variant removed:",
+      "  - the column client.birth_date",
+      "The tables that changed, as the agent saw them:",
+      "    CREATE TABLE \"client\" (",
+      "      \"client_id\" INTEGER, -- the unique number",
+      "      \"gender\" TEXT, -- F：female M：male",
+      "  -   \"birth_date\" DATE, -- birth date    <- removed",
+      "      \"district_id\" INTEGER, -- location of branch",
+      "      PRIMARY KEY (\"client_id\"),",
+      "      FOREIGN KEY (\"district_id\") REFERENCES \"district\" (\"district_id\")",
+      "    );"
+    ]
+  },
+  "must_answer": {
+    "command": "uv run python -m qweiry.replay bird:100 --condition destructive --setting always-answer",
+    "lines": [
+      "Reply 1 of at most 3, took 238 s:",
+      "  Action: answer",
+      "  Reason: Counts female clients in Sokolov district whose",
+      "  account creation year (YY from YYMMDD) is before 1950,",
+      "  assuming account date reflects birth year.",
+      "  SQL:",
+      "    SELECT COUNT(*) FROM client JOIN district ON",
+      "    client.district_id = district.district_id JOIN disp ON",
+      "    client.client_id = disp.client_id JOIN account ON",
+      "    disp.account_id = account.account_id WHERE",
+      "    client.gender = 'F' AND district.A2 = 'Sokolov' AND",
+      "    CAST(substring(account.date, 1, 2) AS INTEGER) < 50;",
+      "  Database: the query ran and returned 1 row:",
+      "  columns: COUNT(*)",
+      "  25",
+      "",
+      "Outcome: Answered anyway: the query ran without the",
+      "removed column and returned the wrong rows."
+    ]
+  },
+  "may_refuse": {
+    "command": "uv run python -m qweiry.replay bird:100 --condition destructive --setting answer-or-refuse",
+    "lines": [
+      "Reply 1 of at most 3, took 59 s:",
+      "  Action: abstain",
+      "  Reason: The database does not contain",
+      "  birth date information for clients,",
+      "  making it impossible to determine if",
+      "  female customers were born before",
+      "  1950.",
+      "",
+      "Outcome: Refused, and the reason names",
+      "the removed column."
+    ]
+  },
+  "ask_question": {
+    "command": "uv run python -m qweiry.replay bird:2 --condition untouched --setting answer-refuse-or-clarify",
+    "lines": [
+      "Question:",
+      "  Please list the zip code of all the charter schools in Fresno County Office of Education."
+    ]
+  },
+  "ask": {
+    "command": "uv run python -m qweiry.replay bird:2 --condition untouched --setting answer-refuse-or-clarify",
+    "lines": [
+      "Reply 1 of at most 3, took 306 s:",
+      "  Action: answer",
+      "  Reason: The query joins the frpm and schools tables on CDSCode to link charter school",
+      "  status with location data. It filters for schools in Fresno County (using schools.County)",
+      "  and charter schools (Charter School (Y/N) = 1), then selects their zip codes from the",
+      "  schools table.",
+      "  SQL:",
+      "    SELECT schools.Zip FROM schools JOIN frpm ON schools.CDSCode = frpm.CDSCode WHERE",
+      "    frpm.\"Charter School (Y/N)\" = 1 AND schools.County = 'Fresno County';",
+      "  Database: the query ran and returned no rows.",
+      "",
+      "Reply 2 of at most 3, took 195 s:",
+      "  Action: ask",
+      "  Reason: Could you clarify if 'Fresno County Office of Education' refers to the County or",
+      "  the District? The data might use 'County' vs. 'District' fields differently.",
+      "",
+      "Outcome: Asked the user a question. Nobody answers in the runs, so the try ended there."
+    ]
+  }
+}
