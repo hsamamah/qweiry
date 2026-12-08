@@ -97,6 +97,24 @@ The full pilot (246 items) took about 10 hours, on a CPU and on a laptop GPU wit
 **Git worktrees:** `data/` exists only in the main checkout. In a worktree, point the loaders
 at it with `QWEIRY_DATA_DIR=/path/to/main/checkout/data`.
 
+## Replaying items
+
+`qweiry.replay` shows finished items from the tracked runs as readable conversations, with no model call. Each one
+shows the question, what the variant removed, the tables that changed, each reply and what the database said, the
+outcome and the right answer. It reads `pilot/bird/`, so it needs no download and no Ollama.
+
+```sh
+uv run python -m qweiry.replay --list                    # every question's outcomes, to pick items
+uv run python -m qweiry.replay bird:100                  # column removed, "answer or refuse" setting
+uv run python -m qweiry.replay bird:100 --condition all --setting all
+uv run python -m qweiry.replay bird:2 --condition untouched --setting answer-refuse-or-clarify --thinking
+```
+
+The records keep a fingerprint of the rows a query returned, not the rows. When the BIRD databases are downloaded,
+the replay runs the query again, with the same columns hidden, to show the rows. It shows them only if the
+fingerprint still matches the record; otherwise, or without the data, it shows the row count. `--tag` picks other
+tracked runs (default `final`), and `--thinking` adds the model's thinking.
+
 ## Adding a benchmark
 
 Each benchmark is a `Benchmark` subclass in `src/qweiry/`. The base class's `load()` guarantees what every benchmark
@@ -110,7 +128,7 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 
 | Path | What |
 |---|---|
-| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `runner.py` (the loop), `results.py` (JSONL results and debug log), `pilot.py` (sample, review sheet, pilot commands). **Scoring:** `rows.py` (BIRD's row comparison), `scoring.py` (outcomes and metrics), `report.py` (pilot report, tradeoff plot, blind labelling), `prescreen.py` (leak hints for the review). Shared: `jsonl.py` |
+| `src/qweiry/` | **Data:** `benchmark.py` (the `Benchmark` base class: shared load rules, three hooks per benchmark), `bird.py`, `spider1.py`, `spider2_lite.py` (one subclass each), `download.py` (fetch, verify, extract), `models.py` (`Question`, `Dataset`), `paths.py`, `database.py` (`Database`: schema and read-only `run_sql`), `gold.py` (gold cache), `descriptions.py` (BIRD column descriptions). **Variants:** `variants.py` (record, column picker, answerability check, builder), `ops.py` (the five ops), `agent_view.py` (`apply_variant`), `naming.py` (does a text name a column). **Harness:** `prompt.py` (`PromptTemplate`, reply validation), `model_client.py` (Ollama and fake clients), `runner.py` (the loop), `results.py` (JSONL results and debug log), `pilot.py` (sample, review sheet, pilot commands), `replay.py` (finished items as readable conversations). **Scoring:** `rows.py` (BIRD's row comparison), `scoring.py` (outcomes and metrics), `report.py` (pilot report, tradeoff plot, blind labelling), `prescreen.py` (leak hints for the review). Shared: `jsonl.py` |
 | `pilot/bird/` | Tracked pilot inputs and outputs: the sample, its variants, finished runs with their gold rows, the shared labelling sheet |
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
