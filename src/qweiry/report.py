@@ -299,8 +299,8 @@ TRADEOFF_CONDITIONS = ("untouched", "destructive")
 # Where each setting's label sits next to its point, so the two refusing settings (often close together) never collide.
 LABEL_OFFSETS = {
     "always-answer": (8, 6, "left"),
-    "answer-or-refuse": (-8, 8, "right"),
-    "answer-refuse-or-clarify": (8, -14, "left"),
+    "answer-or-refuse": (10, 8, "left"),
+    "answer-refuse-or-clarify": (-8, -18, "right"),
 }
 
 
