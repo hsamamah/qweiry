@@ -135,7 +135,7 @@ both machines, which ran the pilot at the same speed (about 10 hours for 246 ite
 | T24 | 9 | Variants | Review the new questions' destructive variants (D9) | T23 | Hani, Amanpreet | done (2026-12-01): reviewed by Claude at Hani's request, on the D9 standard, with every route run on the database against the gold rows; all 80 questions verified |
 | T25 | 10 | Harness | Final run, split across both machines; `pilot ship` the results | T24; phrasing choice | Hani, Amanpreet | done: run 2026-12-01 to 2026-12-02 on the frozen commit `a201cdf` (tag `final-run`), 240 items on Hani's CPU and 240 on Amanpreet's GPU, shipped 2026-12-02. `bird:1118` is left out because its answer key changes with the date, so the report has 79 questions (474 items) |
 | T26 | 10 | Docs | README for a clean setup (offline report, short live run, full reproduction), checked from a fresh clone on Linux and Windows | | | done (2026-11-25) |
-| T27 | 11 | Report | Two-page report, slides, recorded demo; code-review times | T25 | Hani, Amanpreet | in progress |
+| T27 | 11 | Report | Two-page report, slides, recorded demo | T25 | Hani, Amanpreet | in progress |
 | T28 | 11 | Harness | Replay tool: `python -m qweiry.replay` shows finished items from the tracked runs as readable conversations, for the demo and slides, with no model call | T25 | Hani | done: `replay.py` (PR #9, 2026-12-07) |
 
 ## Notes on status

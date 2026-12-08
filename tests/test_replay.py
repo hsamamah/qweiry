@@ -212,7 +212,8 @@ def test_every_recorded_answer_runs_again_to_the_same_rows():
     """With the BIRD data, every query that returned rows gives the same rows again, so the replay shows what the run
     saw. bird:1118 is left out: its gold query uses today's date, and so may an answer to it."""
     replay = load_replay("final")
-    assert replay.databases, "needs the BIRD databases (see the README)"
+    if not replay.databases:
+        pytest.skip("needs the BIRD databases (see the README)")
     differ = []
     for (uid, _, _), record in replay.records.items():
         if uid == "bird:1118":

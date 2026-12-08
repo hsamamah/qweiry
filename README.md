@@ -61,10 +61,11 @@ The full guide, including setting up a new machine and how to do the review, is 
 what each test run found is in [`docs/pilot-runs.md`](docs/pilot-runs.md).
 
 **See the results without BIRD or Ollama.** The finished runs are tracked in `pilot/bird/results/`, with the gold rows
-of their questions, so after `uv sync` this rebuilds the report and its plot in a few seconds:
+of their questions, so after `uv sync` each of these rebuilds a report and its plot in a few seconds:
 
 ```sh
-uv run python -m qweiry.pilot report --shipped --tag cpu    # writes results/pilot-report-cpu.md and .png
+uv run python -m qweiry.pilot report --shipped --tag final  # the final run: writes results/pilot-report-final.md and .png
+uv run python -m qweiry.pilot report --shipped --tag cpu    # the pilot's CPU run: results/pilot-report-cpu.md and .png
 ```
 
 The pilot is 20 BIRD questions, each as an untouched and a destructive variant (plus a misleading one for the one
