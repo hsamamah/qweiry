@@ -1,6 +1,6 @@
 # Submission (CSYE 7380, due Thu Dec 10, 5 pm PST)
 
-This branch holds what we hand in. It is not meant to be merged into main.
+This folder holds what we hand in.
 
 | File | What it is |
 |---|---|

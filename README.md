@@ -134,5 +134,6 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
 | `docs/` | Task list, decisions, schedule, the pilot guide and run log, meeting notes |
+| `submission/` | What we hand in for CSYE 7380: the report, the slides and the scripts that built them ([its README](submission/README.md)) |
 
 BIRD is licensed CC BY-SA 4.0.
