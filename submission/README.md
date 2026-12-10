@@ -27,8 +27,8 @@ uv run pytest
 uv run python -c "from qweiry import bird; bird.download()"
 ```
 
-The last command downloads the BIRD databases into `data/` (about 1.4 GB) and checks them against a pinned sha256. It
-is needed once. The replay uses the databases to show the rows each query returned.
+The last command downloads the BIRD databases into `data/` (about 350 MB, 1.4 GB unpacked) and checks them against a
+pinned sha256. It is needed once. The replay uses the databases to show the rows each query returned.
 
 These two commands are the demo from the last slide. Neither one calls a model.
 
