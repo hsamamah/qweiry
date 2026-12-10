@@ -119,6 +119,7 @@ shows the question, what the variant removed, the tables that changed, each repl
 outcome and the right answer. It reads `pilot/bird/`, so it needs no download and no Ollama.
 
 ```sh
+uv run python -c "from qweiry import bird; bird.download()"  # once, optional: lets the replay show the rows
 uv run python -m qweiry.replay --list                    # every question's outcomes, to pick items
 uv run python -m qweiry.replay bird:100                  # column removed, "answer or refuse" setting
 uv run python -m qweiry.replay bird:100 --condition all --setting all

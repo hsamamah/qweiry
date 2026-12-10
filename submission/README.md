@@ -24,7 +24,11 @@ git clone https://github.com/hsamamah/qweiry
 cd qweiry
 uv sync
 uv run pytest
+uv run python -c "from qweiry import bird; bird.download()"
 ```
+
+The last command downloads the BIRD databases into `data/` (about 1.4 GB) and checks them against a pinned sha256. It
+is needed once. The replay uses the databases to show the rows each query returned.
 
 These two commands are the demo from the last slide. Neither one calls a model.
 
@@ -34,5 +38,5 @@ uv run python -m qweiry.pilot report --shipped --tag final
 ```
 
 The first command replays one question from our final run in all three settings. The second rebuilds the report's
-numbers and plot from the results stored in the repository. The replay shows the rows a query returned only if the BIRD
-data has been downloaded. Without the data, it shows how many rows there were.
+numbers and plot from the results stored in the repository. Both also work without the download. The replay then
+shows how many rows each query returned instead of the rows.

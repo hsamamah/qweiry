@@ -106,9 +106,14 @@ def load_replay(tag: str = "final", phrasing: str = "hani-v1") -> Replay:
 
         databases = dict(load("bird").databases)
     except Exception as e:  # noqa: BLE001 -- any reason the data is missing means the same: row counts only
-        print(
-            f"(BIRD databases not loaded, so rows are not shown: {e})", file=sys.stderr
-        )
+        if isinstance(e, FileNotFoundError):
+            note = (
+                "(BIRD is not downloaded, so each query shows how many rows it returned, not the rows. To see "
+                'the rows, download BIRD once: uv run python -c "from qweiry import bird; bird.download()")'
+            )
+        else:
+            note = f"(BIRD databases not loaded, so rows are not shown: {e})"
+        print(note, file=sys.stderr)
     return Replay(
         records,
         read_pilot_variants("bird"),
