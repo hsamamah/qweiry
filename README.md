@@ -151,4 +151,13 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 | `docs/` | Task list, decisions, schedule, the pilot guide and run log, meeting notes |
 | `submission/` | What we hand in for CSYE 7380: the report, the slides and a README with the code link. The scripts that built them are in [`docs/submission/`](docs/submission/README.md) |
 
-BIRD is licensed CC BY-SA 4.0.
+## Data sources and credits
+
+| Source | Where it comes from | Used for |
+|---|---|---|
+| BIRD dev | [bird-bench.github.io](https://bird-bench.github.io); Li et al., "Can LLM Already Serve as A Database Interface? A BIg Bench for Large-Scale Database Grounded Text-to-SQLs", NeurIPS 2023. Licensed CC BY-SA 4.0. | Every result in the report and slides |
+| Spider 1 dev | [yale-lily.github.io/spider](https://yale-lily.github.io/spider); Yu et al., "Spider: A Large-Scale Human-Labeled Dataset for Complex and Cross-Domain Semantic Parsing and Text-to-SQL Task", EMNLP 2018 | Loader only, not in the results |
+| Spider 2.0-lite | [github.com/xlang-ai/Spider2](https://github.com/xlang-ai/Spider2); Lei et al., "Spider 2.0: Evaluating Language Models on Real-World Enterprise Text-to-SQL Workflows", ICLR 2025 | Loader only, not in the results |
+| qwen3:8b | The Qwen team's Qwen3 model, run through [Ollama](https://ollama.com) | The agent in every run |
+
+Commits made with AI assistance carry a co-author line.
