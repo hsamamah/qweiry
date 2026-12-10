@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Does a text-to-SQL agent answer, refuse or ask when the schema is degraded? Benchmark loaders and the results log."
 readme = "README.md"
 authors = [
-    { name = "Hani Samamah", email = "haniqa12345@gmail.com" }
+    { name = "Hani Samamah" }
 ]
 requires-python = ">=3.14"
 dependencies = []

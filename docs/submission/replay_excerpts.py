@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = Path(os.environ.get("QWEIRY_REPO", HERE.parent))
+REPO = Path(os.environ.get("QWEIRY_REPO", HERE.parents[1]))
 
 # name -> (replay arguments, first line, the line after the last one; None = to the end)
 PASSAGES = {

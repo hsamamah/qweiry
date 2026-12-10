@@ -1,30 +1,38 @@
-# Submission (CSYE 7380, due Thu Dec 10, 5 pm PST)
+# qweiry: When the data isn't there
 
-This folder holds what we hand in.
+CSYE 7380 Generative AI, Fall 2026, final project.
+
+Team: Hani Samamah and Amanpreet Singh Bhatia.
+
+Code: https://github.com/hsamamah/qweiry
+
+## In this folder
 
 | File | What it is |
 |---|---|
-| `qweiry-report.docx` | The two-page report |
-| `qweiry-presentation.pptx` | The slides, with speaker notes |
-| `final-plot.png` | Figure 1 of the report, made by `report --shipped --tag final` |
-| `report.js`, `deck.js` | The scripts that first built the report and the slides |
-| `replay_excerpts.py`, `replay-excerpts.json` | The replay output shown on slides 6, 9 and 11, cut word for word from `qweiry.replay` |
+| `qweiry-report.docx` | The two-page report. |
+| `qweiry-presentation.pptx` | The slides. The speaker notes are under each slide. |
 
-The report was edited by hand after `report.js` built it, so change `qweiry-report.docx` itself, not the script.
+## Running the code
 
-## What to check
+The repository README covers setup, how to run everything, and the full list of dependencies. You need Python 3.14
+and uv. The package itself uses only the standard library. matplotlib draws the plot, and pytest runs the tests. A
+model (qwen3:8b through Ollama) is needed only for new runs, not for the demo below.
 
-- The report: still two pages, the numbers match the final run, and the Contributions section is right for both of us.
-- The slides: 17 in all. New since Dec 6:
-  - slide 6, one broken question as the agent sees it;
-  - slide 9, the same question when it must answer and when it may refuse;
-  - slide 11, one of the three times the agent asked;
-  - slide 17, the demo commands.
-- The demo commands on slide 17 run on a fresh clone:
+```sh
+git clone https://github.com/hsamamah/qweiry
+cd qweiry
+uv sync
+uv run pytest
+```
+
+These two commands are the demo from the last slide. Neither one calls a model.
 
 ```sh
 uv run python -m qweiry.replay bird:100 --condition all --setting all
 uv run python -m qweiry.pilot report --shipped --tag final
 ```
 
-The replay shows the rows a query returned only when the BIRD data is downloaded. Without it, it shows how many rows there were.
+The first command replays one question from our final run in all three settings. The second rebuilds the report's
+numbers and plot from the results stored in the repository. The replay shows the rows a query returned only if the BIRD
+data has been downloaded. Without the data, it shows how many rows there were.

@@ -21,6 +21,20 @@ Without uv: `pip install -r requirements.txt` in a Python 3.14 environment insta
 package itself. `uv.lock` is the source; after changing a dependency, regenerate `requirements.txt` with the command at
 its top.
 
+## Dependencies
+
+The exact versions are pinned in `uv.lock` and `requirements.txt`.
+
+| What | Needed for |
+|---|---|
+| Python 3.14 | Everything. The `qweiry` package itself uses only the standard library, including `sqlite3` for the databases. |
+| uv | Installing and running (`uv sync`, `uv run`). Optional: pip with `requirements.txt` works too. |
+| matplotlib | The report's plot (`plots` group). |
+| pytest, ruff, jupyter | Tests, lint and notebooks (`dev` group). |
+| duckdb, polars, python-dotenv, pyyaml | The exploratory notebooks only (`notebooks` group). |
+| Ollama with `qwen3:8b` | New model runs only. The tracked results, the report and the replay need no model. |
+| Internet access | The first download of each benchmark into `data/`. The report and the replay work without it. |
+
 ## Data
 
 Benchmarks download into `data/`, which is gitignored (`data/bird`, `data/spider1`,
@@ -134,6 +148,6 @@ helpers in `download.py`. The full contract, how the three current benchmarks di
 | `tests/` | Offline tests built on tiny fixtures; real-data checks are marked `slow` |
 | `notebooks/` | Exploratory notebooks, one folder per author |
 | `docs/` | Task list, decisions, schedule, the pilot guide and run log, meeting notes |
-| `submission/` | What we hand in for CSYE 7380: the report, the slides and the scripts that built them ([its README](submission/README.md)) |
+| `submission/` | What we hand in for CSYE 7380: the report, the slides and a README with the code link. The scripts that built them are in [`docs/submission/`](docs/submission/README.md) |
 
 BIRD is licensed CC BY-SA 4.0.
